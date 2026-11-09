@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation"
 import { motion } from "motion/react"
 import {
   BookOpen,
+  FileText,
   Keyboard,
   Layers,
   LayoutDashboard,
@@ -17,6 +18,7 @@ import {
   type LucideIcon,
 } from "lucide-react"
 import { useSkills } from "@/lib/client/api"
+import { usePdfUpload } from "@/lib/client/pdf"
 import { APP_NAME } from "@/lib/config"
 import { cn } from "@/lib/utils"
 import { SkillDot } from "@/components/skills/skill-visuals"
@@ -29,7 +31,7 @@ interface NavItem {
   label: string
   icon: LucideIcon
   match: (path: string) => boolean
-  badge?: "notes" | "cards"
+  badge?: "notes" | "cards" | "upload"
 }
 
 const NAV: NavItem[] = [
@@ -38,7 +40,40 @@ const NAV: NavItem[] = [
   { href: "/notes", label: "All notes", icon: BookOpen, match: (p) => p.startsWith("/notes") },
   { href: "/revise", label: "Revise", icon: Repeat, match: (p) => p === "/revise" || p.startsWith("/revise/session"), badge: "notes" },
   { href: "/revise/flashcards", label: "Flashcards", icon: Zap, match: (p) => p.startsWith("/revise/flashcards"), badge: "cards" },
+  { href: "/pdf", label: "PDF reader", icon: FileText, match: (p) => p.startsWith("/pdf"), badge: "upload" },
 ]
+
+/** A small ring that fills as the PDF uploads, shown on the nav item from any page. */
+function UploadRing({ value, collapsed }: { value: number; collapsed: boolean }) {
+  const r = 6.5
+  const c = 2 * Math.PI * r
+  return (
+    <span
+      role="progressbar"
+      aria-label="Uploading PDF"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(value * 100)}
+      className={cn("grid size-5 place-items-center text-primary-ink", collapsed && "absolute -right-1 -top-1 rounded-full bg-surface")}
+    >
+      <svg viewBox="0 0 16 16" className="size-4 -rotate-90" aria-hidden>
+        <circle cx="8" cy="8" r={r} fill="none" stroke="currentColor" strokeOpacity="0.2" strokeWidth="2.2" />
+        <circle
+          cx="8"
+          cy="8"
+          r={r}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - Math.max(0.06, value))}
+          className="transition-[stroke-dashoffset] duration-300"
+        />
+      </svg>
+    </span>
+  )
+}
 
 const pill = { type: "spring", bounce: 0.15, duration: 0.45 } as const
 
@@ -49,6 +84,7 @@ function NavLink({
   active,
   collapsed,
   badge,
+  indicator,
   layoutPrefix,
   onNavigate,
 }: {
@@ -58,6 +94,7 @@ function NavLink({
   active: boolean
   collapsed: boolean
   badge?: number
+  indicator?: React.ReactNode
   layoutPrefix: string
   onNavigate?: () => void
 }) {
@@ -91,6 +128,7 @@ function NavLink({
           {badge > 99 ? "99+" : badge}
         </span>
       )}
+      {indicator}
     </Link>
   )
   return collapsed ? (
@@ -118,6 +156,9 @@ export function SidebarContent({
   const { openSkillDialog, openShortcuts } = useAppUI()
   const dueNotes = skills?.reduce((n, s) => n + s.stats.due, 0) ?? 0
   const dueCards = skills?.reduce((n, s) => n + s.stats.cardsDue, 0) ?? 0
+  const upload = usePdfUpload()
+  const uploadProgress =
+    upload.status === "uploading" ? upload.sent / upload.size : upload.status === "finishing" ? 1 : null
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -141,6 +182,7 @@ export function SidebarContent({
             active={item.match(pathname)}
             collapsed={collapsed}
             badge={item.badge === "notes" ? dueNotes : item.badge === "cards" ? dueCards : undefined}
+            indicator={item.badge === "upload" && uploadProgress !== null ? <UploadRing value={uploadProgress} collapsed={collapsed} /> : undefined}
             layoutPrefix={layoutPrefix}
             onNavigate={onNavigate}
           />

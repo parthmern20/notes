@@ -9,6 +9,7 @@ import type {
   NoteInput,
   NoteResponse,
   NoteSummaryDTO,
+  PdfDTO,
   Rating,
   ReviewMode,
   ReviewResult,
@@ -87,6 +88,9 @@ export const useSkill = (id?: string | null) => useSWR<SkillDTO>(id ? `/api/skil
 export const useNote = (id?: string | null) => useSWR<NoteResponse>(id ? `/api/notes/${id}` : null)
 export const useStats = (days: number) => useSWR<StatsDTO>(`/api/stats${toQuery({ days })}`, keep)
 export const useMeta = () => useSWR<MetaDTO>("/api/meta", { revalidateOnFocus: false })
+export const PDF_KEY = "/api/pdf"
+/** The PDF in the app (`null` when none is uploaded). */
+export const usePdf = () => useSWR<PdfDTO | null>(PDF_KEY)
 export const useSnippets = (skillId?: string | null) =>
   useSWR<SnippetDTO[]>(skillId ? `/api/snippets${toQuery({ skillId })}` : null)
 
@@ -159,4 +163,8 @@ export const api = {
 
   importBackup: (file: unknown) =>
     apiFetch<{ skills: number; notes: number; reviews: number }>("/api/backup", { method: "POST", json: file }),
+
+  savePdfProgress: (input: { id: string; page?: number; pages?: number }, { keepalive = false } = {}) =>
+    apiFetch<PdfDTO>(PDF_KEY, { method: "PATCH", json: input, keepalive }),
+  deletePdf: () => apiFetch<{ deleted: boolean }>(PDF_KEY, { method: "DELETE" }),
 }

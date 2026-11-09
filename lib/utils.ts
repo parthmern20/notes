@@ -47,15 +47,20 @@ export function normalizeTag(tag: string): string {
     .slice(0, 32)
 }
 
-export function downloadFile(filename: string, contents: string, type = "application/json") {
-  const url = URL.createObjectURL(new Blob([contents], { type }))
+export function downloadBlob(filename: string, blob: Blob) {
+  const url = URL.createObjectURL(blob)
   const a = document.createElement("a")
   a.href = url
   a.download = filename
   document.body.appendChild(a)
   a.click()
   a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  // Large files can take a moment to hand over to the browser's downloader.
+  setTimeout(() => URL.revokeObjectURL(url), 30_000)
+}
+
+export function downloadFile(filename: string, contents: string, type = "application/json") {
+  downloadBlob(filename, new Blob([contents], { type }))
 }
 
 export function safeFilename(name: string): string {

@@ -204,6 +204,25 @@ export interface StatsDTO {
   skills: SkillProgressDTO[]
 }
 
+export interface PdfDTO {
+  id: string
+  name: string
+  /** Bytes. */
+  size: number
+  uploadedAt: string
+  /** Page count, reported by the reader the first time the PDF is opened. */
+  pages: number | null
+  /** The page the reader was last on (1-based). */
+  lastPage: number
+  readAt: string | null
+}
+
+export interface PdfUploadDTO {
+  id: string
+  partSize: number
+  parts: number
+}
+
 export interface MetaDTO {
   ai: boolean
   aiModel: string | null

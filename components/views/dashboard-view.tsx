@@ -10,6 +10,7 @@ import {
   Brain,
   CalendarDays,
   Clock,
+  FileText,
   Flame,
   Layers,
   PartyPopper,
@@ -20,15 +21,16 @@ import {
   Trophy,
   Zap,
 } from "lucide-react"
-import { useNotes, useQueue, useSkills, useStats } from "@/lib/client/api"
+import { useNotes, usePdf, useQueue, useSkills, useStats } from "@/lib/client/api"
 import { useStoredState } from "@/lib/client/hooks"
-import type { StatsDTO } from "@/lib/types"
+import { formatBytes } from "@/lib/pdf"
+import type { PdfDTO, StatsDTO } from "@/lib/types"
 import { cn, formatMinutes, formatNumber, greeting, plural } from "@/lib/utils"
 import { ActivityHeatmap } from "@/components/charts/activity-heatmap"
 import { bucketize, ChartCard, StatTile } from "@/components/charts/chart-card"
-import { MasteryBar, ProgressRing, SkillMeters } from "@/components/charts/mastery-charts"
+import { MasteryBar, Meter, ProgressRing, SkillMeters } from "@/components/charts/mastery-charts"
 import { ForecastChart, TrendChart } from "@/components/charts/trend-charts"
-import { AnimatedNumber, Stagger, StaggerItem } from "@/components/motion/motion"
+import { AnimatedNumber, spotlightHandlers, Stagger, StaggerItem } from "@/components/motion/motion"
 import { NoteCard } from "@/components/notes/note-card"
 import { useAppUI } from "@/components/shell/app-ui"
 import { MASTERY_COLOR } from "@/components/skills/skill-visuals"
@@ -140,6 +142,32 @@ function Hero({ stats }: { stats: StatsDTO }) {
   )
 }
 
+function ContinueReading({ pdf }: { pdf: PdfDTO }) {
+  const percent = pdf.pages ? Math.round((Math.min(pdf.lastPage, pdf.pages) / pdf.pages) * 100) : 0
+  return (
+    <Link
+      href="/pdf"
+      {...spotlightHandlers()}
+      className="spotlight group flex items-center gap-4 rounded-2xl border border-border bg-surface p-4 shadow-card transition-[transform,box-shadow] duration-300 hover:-translate-y-0.5 hover:shadow-pop sm:px-5"
+    >
+      <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-[color-mix(in_oklab,#e5484d_12%,transparent)] text-[#d93036] dark:text-[#ff8589] [&_svg]:size-5">
+        <FileText />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="text-xs font-medium text-fg-3">{pdf.readAt ? "Continue reading" : "Your PDF is ready to read"}</div>
+        <div className="truncate font-medium">{pdf.name}</div>
+        <div className="mt-2 flex items-center gap-3">
+          <Meter value={percent} label="Reading progress" className="max-w-56" />
+          <span className="shrink-0 text-xs tabular-nums text-fg-3">
+            {pdf.pages ? `Page ${Math.min(pdf.lastPage, pdf.pages)} of ${pdf.pages}` : formatBytes(pdf.size)}
+          </span>
+        </div>
+      </div>
+      <ArrowRight className="size-5 shrink-0 text-fg-3 transition-transform duration-300 group-hover:translate-x-1 group-hover:text-primary-ink" />
+    </Link>
+  )
+}
+
 function Onboarding() {
   const { openSkillDialog } = useAppUI()
   const steps = [
@@ -216,6 +244,7 @@ export function DashboardView() {
   const { data: skills } = useSkills()
   const { data: due = [] } = useQueue({ mode: "due", limit: 5 })
   const { data: recent = [] } = useNotes({ sort: "updated", limit: 5 })
+  const { data: pdf } = usePdf()
   const skillMap = useMemo(() => new Map(skills?.map((s) => [s.id, s])), [skills])
 
   const series = useMemo(() => {
@@ -235,7 +264,14 @@ export function DashboardView() {
 
   if (error && !stats) return <ErrorState error={error} onRetry={() => mutate()} title="Couldn't load your dashboard" />
   if (!stats || !series) return <DashboardSkeleton />
-  if (stats.totals.notes === 0 && stats.totals.skills === 0) return <Onboarding />
+  if (stats.totals.notes === 0 && stats.totals.skills === 0) {
+    return (
+      <div className="grid gap-6">
+        {pdf && <ContinueReading pdf={pdf} />}
+        <Onboarding />
+      </div>
+    )
+  }
 
   const { current, previous } = stats.range
   const avgMastery = stats.mastery.average
@@ -258,6 +294,12 @@ export function DashboardView() {
         <StatTile label="Commands saved" value={stats.totals.commands} icon={<SquareTerminal />} hint={`${plural(stats.totals.codeBlocks, "code snippet")}`} />
         <StatTile label="Average mastery" value={avgMastery} format={(n) => `${Math.round(n)}`} suffix="%" icon={<Brain />} hint={`${stats.mastery.counts.mastered} of ${stats.totals.notes} notes mastered`} />
       </StaggerItem>
+
+      {pdf && (
+        <StaggerItem>
+          <ContinueReading pdf={pdf} />
+        </StaggerItem>
+      )}
 
       <StaggerItem className="grid gap-6 lg:grid-cols-3">
         <ChartCard

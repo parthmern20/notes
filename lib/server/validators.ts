@@ -88,6 +88,18 @@ export const aiSchema = z.object({
   markdown: z.string().trim().min(20, "Write a bit more before generating").max(120_000),
 })
 
+// Size limits are checked in lib/server/pdf.ts so the messages read well.
+export const pdfUploadSchema = z.object({
+  name: z.string().max(1000).default("document.pdf"),
+  size: z.number().int().min(0),
+})
+
+export const pdfProgressSchema = z.object({
+  id: objectIdString,
+  page: z.number().int().min(1).max(100_000).optional(),
+  pages: z.number().int().min(1).max(100_000).optional(),
+})
+
 export const backupSchema = z.object({
   app: z.literal("mnemo"),
   version: z.literal(1),

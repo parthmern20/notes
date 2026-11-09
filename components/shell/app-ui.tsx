@@ -25,7 +25,18 @@ const SHORTCUTS: { group: string; items: [string[], string][] }[] = [
       [["Ctrl", "K"], "Search & command palette"],
       [["N"], "New note"],
       [["R"], "Start a revision session"],
+      [["P"], "Open the PDF reader"],
       [["?"], "Show keyboard shortcuts"],
+    ],
+  },
+  {
+    group: "PDF reader",
+    items: [
+      [["←", "→"], "Previous / next page"],
+      [["Ctrl", "F"], "Find in the PDF"],
+      [["+", "−"], "Zoom in / out (or Ctrl + scroll, or pinch)"],
+      [["0"], "Automatic zoom"],
+      [["F"], "Focus mode"],
     ],
   },
   {
@@ -71,6 +82,7 @@ export function AppUIProvider({ children }: { children: ReactNode }) {
   useHotkeys("?", () => setShortcutsOpen(true), { enabled: !overlayOpen })
   useHotkeys("n", () => router.push("/notes/new"), { enabled: !overlayOpen && !inSession })
   useHotkeys("r", () => router.push("/revise/session"), { enabled: !overlayOpen && !inSession })
+  useHotkeys("p", () => router.push("/pdf"), { enabled: !overlayOpen && !inSession && !pathname.startsWith("/pdf") })
 
   const value = useMemo(() => ({ openSkillDialog, openPalette, openShortcuts }), [openSkillDialog, openPalette, openShortcuts])
 

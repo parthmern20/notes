@@ -4,7 +4,10 @@
   "private": true,
   "description": "Skill-based notes with rich formatting, spaced-repetition revision and progress analytics.",
   "scripts": {
+    "postinstall": "node scripts/copy-pdfjs.mjs",
+    "predev": "node scripts/copy-pdfjs.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/copy-pdfjs.mjs",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit"
@@ -38,6 +41,7 @@
     "motion": "^14.9.0",
     "next": "^16.4.4",
     "next-themes": "^0.4.6",
+    "pdfjs-dist": "^6.5.438",
     "radix-ui": "^1.8.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

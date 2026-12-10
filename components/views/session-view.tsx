@@ -7,7 +7,7 @@ import { AnimatePresence, motion } from "motion/react"
 import { preload } from "swr"
 import { toast } from "sonner"
 import { Brain, Eye, EyeOff, ListTree, Zap } from "lucide-react"
-import { api, apiFetch, errorMessage, fetcher, queueUrl, revalidateNotesData, useNote, useSkills } from "@/lib/client/api"
+import { api, apiFetch, errorMessage, fetcher, queueUrl, revalidateNotesData, useFeatures, useNote, useSkills } from "@/lib/client/api"
 import { useHotkeys, useStoredState } from "@/lib/client/hooks"
 import { extractHeadings } from "@/lib/doc"
 import type { NoteSummaryDTO, Rating, ReviewMode } from "@/lib/types"
@@ -30,6 +30,7 @@ export function SessionView() {
   const params = useSearchParams()
   const confirm = useConfirm()
   const skillId = params.get("skill") ?? undefined
+  const { flashcards } = useFeatures()
   const rawMode = params.get("mode") as ReviewMode | null
   const mode: ReviewMode = rawMode && MODES.includes(rawMode) ? rawMode : "due"
 
@@ -145,9 +146,11 @@ export function SessionView() {
                 <Link href="/" className={buttonVariants({ variant: "secondary" })}>
                   Dashboard
                 </Link>
-                <Link href={`/revise/flashcards${skillId ? `?skill=${skillId}` : ""}`} className={buttonVariants({ variant: "secondary" })}>
-                  <Zap /> Flashcards
-                </Link>
+                {flashcards && (
+                  <Link href={`/revise/flashcards${skillId ? `?skill=${skillId}` : ""}`} className={buttonVariants({ variant: "secondary" })}>
+                    <Zap /> Flashcards
+                  </Link>
+                )}
                 {results.some((r) => r.rating <= 2) && (
                   <Link href={`/revise/session?${skillId ? `skill=${skillId}&` : ""}mode=weak`} className={buttonVariants({ variant: "primary" })}>
                     Practise weak spots

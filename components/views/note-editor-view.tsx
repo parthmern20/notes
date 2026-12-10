@@ -7,15 +7,16 @@ import { formatDistanceToNow } from "date-fns"
 import { motion } from "motion/react"
 import { mutate } from "swr"
 import { toast } from "sonner"
-import { ArrowLeft, Check, Clock3, Lightbulb, Link2, ListChecks, Plus, Sparkles, Star, Wand } from "lucide-react"
-import { api, errorMessage, revalidateNotesData, useMeta, useNote, useNotes, useSkills } from "@/lib/client/api"
+import { ArrowLeft, Check, Clock3, FileText, Lightbulb, Link2, ListChecks, Plus, Sparkles, Star, Wand } from "lucide-react"
+import { api, errorMessage, revalidateNotesData, useFeatures, useMeta, useNote, useNotes, useSkills } from "@/lib/client/api"
 import { readStorage, useHotkeys, writeStorage } from "@/lib/client/hooks"
 import { docToMarkdown, EMPTY_DOC, isDocEmpty, type DocNode } from "@/lib/doc"
-import type { Difficulty, NoteDTO, NoteInput } from "@/lib/types"
+import type { Difficulty, NoteDTO, NoteInput, NoteKind } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import { RichEditor } from "@/components/editor/rich-editor"
 import { FlashcardsEditor, newCardKey, type EditableCard } from "@/components/notes/flashcards-editor"
 import { TagInput } from "@/components/notes/tag-input"
+import { toEditableTopics, TrackerEditor, type EditableTopic } from "@/components/notes/tracker-editor"
 import { useAppUI } from "@/components/shell/app-ui"
 import { SkillIcon } from "@/components/skills/skill-visuals"
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -26,6 +27,9 @@ import { Segmented } from "@/components/ui/segmented"
 import { ErrorState } from "@/components/ui/states"
 
 interface Draft {
+  /** Missing in drafts saved before index trackers existed. */
+  kind?: NoteKind
+  topics?: EditableTopic[]
   title: string
   skillId: string
   tags: string[]
@@ -55,8 +59,12 @@ export function NoteEditorView({ noteId }: { noteId?: string }) {
   const { data: skills } = useSkills()
   const { data: meta } = useMeta()
   const { data: allNotes } = useNotes({ limit: 500 })
+  const features = useFeatures()
 
   const [ready, setReady] = useState(false)
+  const [kind, setKind] = useState<NoteKind>("note")
+  const tracker = kind === "tracker"
+  const [topics, setTopics] = useState<EditableTopic[]>([])
   const [editorKey, setEditorKey] = useState(0)
   const [initialContent, setInitialContent] = useState<DocNode>(EMPTY_DOC)
   const contentRef = useRef<DocNode>(EMPTY_DOC)
@@ -85,6 +93,8 @@ export function NoteEditorView({ noteId }: { noteId?: string }) {
     const doc = note?.content ?? EMPTY_DOC
     setInitialContent(doc)
     contentRef.current = doc
+    setKind(note?.kind ?? (params.get("type") === "tracker" ? "tracker" : "note"))
+    setTopics(toEditableTopics(note?.checklist))
     setTitle(note?.title ?? "")
     setSkillId(note?.skillId ?? params.get("skill") ?? "")
     setTags(note?.tags ?? [])
@@ -109,6 +119,8 @@ export function NoteEditorView({ noteId }: { noteId?: string }) {
     if (!dirty) return
     const t = setTimeout(() => {
       writeStorage(draftKey(noteId), {
+        kind,
+        topics,
         title,
         skillId,
         tags,
@@ -140,6 +152,8 @@ export function NoteEditorView({ noteId }: { noteId?: string }) {
 
   const restoreDraft = () => {
     if (!draft) return
+    if (isNew) setKind(draft.kind ?? "note")
+    setTopics(draft.topics ?? [])
     setTitle(draft.title)
     setSkillId(draft.skillId)
     setTags(draft.tags)
@@ -164,30 +178,38 @@ export function NoteEditorView({ noteId }: { noteId?: string }) {
   const save = async (then: "stay" | "view") => {
     if (saving) return
     if (!title.trim()) {
-      toast.error("Give your note a title")
+      toast.error(tracker ? "Give your tracker a name — usually the course title" : "Give your note a title")
       titleRef.current?.focus()
       return
     }
     if (!skillId) {
-      toast.error("Choose a skill for this note")
+      toast.error(tracker ? "Choose a skill for this tracker" : "Choose a skill for this note")
       return
     }
     const filled = cards.filter((c) => c.question.trim() || c.answer.trim())
-    if (filled.some((c) => !c.question.trim() || !c.answer.trim())) {
+    if (!tracker && features.flashcards && filled.some((c) => !c.question.trim() || !c.answer.trim())) {
       toast.error("Each flashcard needs both a question and an answer")
       return
     }
-    const input: NoteInput = {
-      skillId,
-      title: title.trim(),
-      content: contentRef.current,
-      summary: summary.trim(),
-      tags,
-      difficulty,
-      important,
-      source: source.trim(),
-      flashcards: filled.map(({ id, question, answer }) => ({ id, question: question.trim(), answer: answer.trim() })),
-    }
+    const shared = { kind, skillId, title: title.trim(), tags, difficulty, important, source: source.trim() }
+    const input: NoteInput = tracker
+      ? {
+          ...shared,
+          content: EMPTY_DOC,
+          summary: "",
+          flashcards: [],
+          // Rows left blank are dropped.
+          checklist: topics
+            .filter((t) => t.title.trim())
+            .map(({ id, type, title: name, done }) => ({ id, type, title: name.trim(), done: type === "topic" && done })),
+        }
+      : {
+          ...shared,
+          content: contentRef.current,
+          summary: summary.trim(),
+          // Flashcards are the admin's; other accounts' notes don't carry any.
+          flashcards: features.flashcards ? filled.map(({ id, question, answer }) => ({ id, question: question.trim(), answer: answer.trim() })) : [],
+        }
     setSaving(true)
     try {
       const note = isNew ? await api.createNote(input) : await api.updateNote(noteId!, input)
@@ -195,9 +217,10 @@ export function NoteEditorView({ noteId }: { noteId?: string }) {
       setDirty(false)
       setLastSaved(new Date())
       setCards(toCards(note))
+      setTopics(toEditableTopics(note.checklist))
       await mutate(`/api/notes/${note.id}`)
       void revalidateNotesData()
-      toast.success(isNew ? "Note created" : "Note saved")
+      toast.success(tracker ? (isNew ? "Index tracker created" : "Tracker saved") : isNew ? "Note created" : "Note saved")
       if (then === "view") router.push(`/notes/${note.id}`)
       else if (isNew) router.replace(`/notes/${note.id}/edit`)
     } catch (err) {
@@ -244,6 +267,17 @@ export function NoteEditorView({ noteId }: { noteId?: string }) {
   const skill = skills?.find((s) => s.id === skillId)
   const aiEnabled = Boolean(meta?.ai)
 
+  const switchKind = (next: NoteKind) => {
+    if (next === kind) return
+    // The rich editor unmounts while the tracker editor shows; bring back what was typed in it.
+    if (next === "note") {
+      setInitialContent(contentRef.current)
+      setEditorKey((k) => k + 1)
+    }
+    setKind(next)
+    markDirty()
+  }
+
   if (!isNew && error && !loaded) return <ErrorState error={error} onRetry={() => reload()} title="Couldn't open this note" />
   if (!ready) {
     return (
@@ -266,7 +300,7 @@ export function NoteEditorView({ noteId }: { noteId?: string }) {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-sm">
             {skill && <SkillIcon icon={skill.icon} color={skill.color} size="xs" />}
-            <span className="truncate font-medium">{isNew ? "New note" : title || "Untitled"}</span>
+            <span className="truncate font-medium">{isNew ? (tracker ? "New index tracker" : "New note") : title || "Untitled"}</span>
           </div>
           <div className={cn("flex items-center gap-1.5 text-xs", dirty ? "text-warning-ink" : "text-fg-3")}>
             {dirty ? (
@@ -287,7 +321,7 @@ export function NoteEditorView({ noteId }: { noteId?: string }) {
           </Link>
         )}
         <Button variant="primary" size="sm" loading={saving} onClick={() => void save("view")}>
-          {!saving && <Check />} {isNew ? "Create note" : "Save"}
+          {!saving && <Check />} {isNew ? (tracker ? "Create tracker" : "Create note") : "Save"}
         </Button>
       </div>
 
@@ -309,13 +343,25 @@ export function NoteEditorView({ noteId }: { noteId?: string }) {
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="grid min-w-0 grid-cols-1 content-start gap-6">
+          {isNew && (
+            <Segmented
+              ariaLabel="Type"
+              value={kind}
+              onChange={switchKind}
+              className="w-fit"
+              options={[
+                { value: "note", label: "Note", icon: <FileText /> },
+                { value: "tracker", label: "Index tracker", icon: <ListChecks /> },
+              ]}
+            />
+          )}
           <textarea
             ref={titleRef}
             value={title}
             rows={1}
             maxLength={160}
-            placeholder="Note title"
-            aria-label="Note title"
+            placeholder={tracker ? "Course name, e.g. AWS Solutions Architect" : "Note title"}
+            aria-label={tracker ? "Tracker name" : "Note title"}
             autoFocus={isNew}
             onChange={(e) => {
               setTitle(e.target.value.replace(/\n/g, " "))
@@ -324,60 +370,74 @@ export function NoteEditorView({ noteId }: { noteId?: string }) {
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault()
-                document.querySelector<HTMLElement>(".ProseMirror")?.focus()
+                document.querySelector<HTMLElement>(tracker ? "[data-tracker-add]" : ".ProseMirror")?.focus()
               }
             }}
             className="w-full resize-none overflow-hidden bg-transparent text-3xl font-semibold leading-tight tracking-tight outline-none placeholder:text-fg-3/60 sm:text-4xl"
           />
 
-          <RichEditor
-            key={editorKey}
-            initialContent={initialContent}
-            onChange={(doc) => {
-              contentRef.current = doc
-              markDirty()
-            }}
-            toolbarClassName="top-[120px]"
-          />
-
-          <Card>
-            <CardHeader
-              icon={<ListChecks />}
-              title="Key takeaways"
-              description="The 3–7 points to remember. Shown first when you revise — one per line."
-              action={
-                aiEnabled && (
-                  <Button size="sm" variant="soft" onClick={() => void generate("takeaways")} loading={generating === "takeaways"}>
-                    {generating !== "takeaways" && <Sparkles />} Generate with AI
-                  </Button>
-                )
-              }
+          {tracker ? (
+            <TrackerEditor
+              items={topics}
+              onChange={(next) => {
+                setTopics(next)
+                markDirty()
+              }}
             />
-            <div className="p-5">
-              <Textarea
-                value={summary}
-                onChange={(e) => {
-                  setSummary(e.target.value)
+          ) : (
+            <>
+              <RichEditor
+                key={editorKey}
+                initialContent={initialContent}
+                onChange={(doc) => {
+                  contentRef.current = doc
                   markDirty()
                 }}
-                placeholder={"S3 is object storage with 11 nines of durability\nUse `aws s3 sync` to mirror a folder to a bucket"}
-                rows={5}
-                maxLength={4000}
-                aria-label="Key takeaways"
+                toolbarClassName="top-[120px]"
               />
-            </div>
-          </Card>
-
-          <FlashcardsEditor
-            cards={cards}
-            onChange={(next) => {
-              setCards(next)
-              markDirty()
-            }}
-            onGenerate={() => void generate("flashcards")}
-            generating={generating === "flashcards"}
-            aiEnabled={aiEnabled}
-          />
+    
+              <Card>
+                <CardHeader
+                  icon={<ListChecks />}
+                  title="Key takeaways"
+                  description="The 3–7 points to remember. Shown first when you revise — one per line."
+                  action={
+                    aiEnabled && (
+                      <Button size="sm" variant="soft" onClick={() => void generate("takeaways")} loading={generating === "takeaways"}>
+                        {generating !== "takeaways" && <Sparkles />} Generate with AI
+                      </Button>
+                    )
+                  }
+                />
+                <div className="p-5">
+                  <Textarea
+                    value={summary}
+                    onChange={(e) => {
+                      setSummary(e.target.value)
+                      markDirty()
+                    }}
+                    placeholder={"S3 is object storage with 11 nines of durability\nUse `aws s3 sync` to mirror a folder to a bucket"}
+                    rows={5}
+                    maxLength={4000}
+                    aria-label="Key takeaways"
+                  />
+                </div>
+              </Card>
+    
+              {features.flashcards && (
+                <FlashcardsEditor
+                  cards={cards}
+                  onChange={(next) => {
+                    setCards(next)
+                    markDirty()
+                  }}
+                  onGenerate={() => void generate("flashcards")}
+                  generating={generating === "flashcards"}
+                  aiEnabled={aiEnabled}
+                />
+              )}
+            </>
+          )}
         </div>
 
         <aside className="grid content-start gap-4 lg:sticky lg:top-[136px] lg:max-h-[calc(100dvh-152px)] lg:overflow-y-auto">
@@ -434,27 +494,29 @@ export function NoteEditorView({ noteId }: { noteId?: string }) {
                 placeholder="e.g. networking, exam"
               />
             </Field>
-            <Field label="Difficulty">
-              <Segmented
-                className="w-full [&>button]:flex-1 [&>button]:justify-center"
-                value={difficulty}
-                onChange={(d) => {
-                  setDifficulty(d)
-                  markDirty()
-                }}
-                options={[
-                  { value: "easy", label: "Easy" },
-                  { value: "medium", label: "Medium" },
-                  { value: "hard", label: "Hard" },
-                ]}
-              />
-            </Field>
+            {!tracker && (
+              <Field label="Difficulty">
+                <Segmented
+                  className="w-full [&>button]:flex-1 [&>button]:justify-center"
+                  value={difficulty}
+                  onChange={(d) => {
+                    setDifficulty(d)
+                    markDirty()
+                  }}
+                  options={[
+                    { value: "easy", label: "Easy" },
+                    { value: "medium", label: "Medium" },
+                    { value: "hard", label: "Hard" },
+                  ]}
+                />
+              </Field>
+            )}
             <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border px-3 py-2.5">
               <span className="flex items-center gap-2 text-sm">
                 <Star className={cn("size-4", important ? "fill-[#f5b53d] text-[#f5b53d]" : "text-fg-3")} />
                 <span>
                   <span className="font-medium">Important</span>
-                  <span className="block text-xs text-fg-3">Revise it in “Important” sessions</span>
+                  <span className="block text-xs text-fg-3">{tracker ? "Starred in your lists" : "Revise it in “Important” sessions"}</span>
                 </span>
               </span>
               <Switch
@@ -465,7 +527,7 @@ export function NoteEditorView({ noteId }: { noteId?: string }) {
                 }}
               />
             </label>
-            <Field label="Source" hint="Course, docs or video you learned this from">
+            <Field label={tracker ? "Course link" : "Source"} hint={tracker ? "Where the course lives, to jump back into it" : "Course, docs or video you learned this from"}>
               <div className="relative">
                 <Link2 className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-fg-3" />
                 <Input
@@ -482,28 +544,48 @@ export function NoteEditorView({ noteId }: { noteId?: string }) {
             </Field>
           </Card>
 
-          <Card className="p-5">
-            <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
-              <Lightbulb className="size-4 text-[#e8a20b]" /> Writing tips
-            </div>
-            <ul className="grid gap-2.5 text-[13px] leading-relaxed text-fg-3">
-              <li>
-                Type <Kbd>/</Kbd> for headings, <b className="text-fg-2">terminal commands</b>, code, callouts and tables.
-              </li>
-              <li>
-                <b className="text-fg-2">Bold</b> and <mark className="rounded bg-[var(--hl-yellow)] px-1 text-fg">highlight</mark> key terms — Recall mode hides them so you can test yourself.
-              </li>
-              <li>Paste a screenshot straight in with Ctrl V.</li>
-              <li>
-                Add a <b className="text-fg-2">Remember</b> callout for must-know facts.
-              </li>
-              {aiEnabled && (
-                <li className="flex gap-1.5">
-                  <Wand className="mt-0.5 size-3.5 shrink-0 text-primary-ink" /> AI can draft takeaways and flashcards from your note.
+          {tracker ? (
+            <Card className="p-5">
+              <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
+                <Lightbulb className="size-4 text-[#e8a20b]" /> Tracker tips
+              </div>
+              <ul className="grid gap-2.5 text-[13px] leading-relaxed text-fg-3">
+                <li>
+                  Copy the course&apos;s <b className="text-fg-2">table of contents</b> and paste it in — every line becomes a topic.
                 </li>
-              )}
-            </ul>
-          </Card>
+                <li>
+                  Lines like <b className="text-fg-2">“Section 2: …”</b>, “Module 3” or “# Heading” become sections, each with its own progress bar.
+                </li>
+                <li>
+                  Press <Kbd>Enter</Kbd> in a row to add the next topic, and <Kbd>Alt</Kbd> <Kbd>↑</Kbd> <Kbd>↓</Kbd> to move it.
+                </li>
+                <li>Only know the count? Use Numbered topics for “Lecture 1 … 120”.</li>
+              </ul>
+            </Card>
+          ) : (
+            <Card className="p-5">
+              <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
+                <Lightbulb className="size-4 text-[#e8a20b]" /> Writing tips
+              </div>
+              <ul className="grid gap-2.5 text-[13px] leading-relaxed text-fg-3">
+                <li>
+                  Type <Kbd>/</Kbd> for headings, <b className="text-fg-2">terminal commands</b>, code, callouts and tables.
+                </li>
+                <li>
+                  <b className="text-fg-2">Bold</b> and <mark className="rounded bg-[var(--hl-yellow)] px-1 text-fg">highlight</mark> key terms — Recall mode hides them so you can test yourself.
+                </li>
+                <li>Paste a screenshot straight in with Ctrl V.</li>
+                <li>
+                  Add a <b className="text-fg-2">Remember</b> callout for must-know facts.
+                </li>
+                {aiEnabled && (
+                  <li className="flex gap-1.5">
+                    <Wand className="mt-0.5 size-3.5 shrink-0 text-primary-ink" /> AI can draft takeaways{features.flashcards && " and flashcards"} from your note.
+                  </li>
+                )}
+              </ul>
+            </Card>
+          )}
         </aside>
       </div>
     </div>

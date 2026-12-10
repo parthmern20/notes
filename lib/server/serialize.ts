@@ -1,7 +1,8 @@
 import { DEFAULT_EASE, masteryOf, masteryScore } from "@/lib/srs"
 import { excerptOf } from "@/lib/doc"
-import type { FlashcardDTO, NoteDTO, NoteSummaryDTO, Rating, SkillDTO, SkillStatsDTO, SrsDTO } from "@/lib/types"
-import type { FlashcardDoc, NoteDoc, SkillDoc, SrsFields } from "./models"
+import { checklistProgress } from "@/lib/tracker"
+import type { ChecklistItemDTO, FlashcardDTO, NoteDTO, NoteSummaryDTO, Rating, SkillDTO, SkillStatsDTO, SrsDTO } from "@/lib/types"
+import type { ChecklistItemDoc, FlashcardDoc, NoteDoc, SkillDoc, SrsFields } from "./models"
 
 const iso = (d?: Date | string | null) => (d ? new Date(d).toISOString() : null)
 
@@ -22,16 +23,28 @@ export function flashcardDTO(card: Pick<FlashcardDoc, "_id" | "question" | "answ
   return { id: String(card._id), question: card.question, answer: card.answer, srs: srsDTO(card.srs) }
 }
 
+export function checklistItemDTO(item: ChecklistItemDoc): ChecklistItemDTO {
+  const type = item.type === "section" ? "section" : "topic"
+  return { id: item.id, type, title: item.title, done: type === "topic" && Boolean(item.done), doneAt: type === "topic" ? iso(item.doneAt) : null }
+}
+
 type SummarySource = Pick<NoteDoc, "_id" | "skillId" | "title" | "createdAt" | "updatedAt"> &
-  Partial<Pick<NoteDoc, "contentText" | "summary" | "tags" | "difficulty" | "important" | "srs" | "stats" | "flashcards">>
+  Partial<Pick<NoteDoc, "kind" | "contentText" | "summary" | "tags" | "difficulty" | "important" | "srs" | "stats" | "flashcards">> & {
+    // List queries project each item down to its tick mark.
+    checklist?: Partial<ChecklistItemDoc>[]
+  }
 
 export function noteSummaryDTO(n: SummarySource): NoteSummaryDTO {
   const srs = srsDTO(n.srs)
+  const tracker = n.kind === "tracker"
   return {
     id: String(n._id),
+    kind: tracker ? "tracker" : "note",
+    progress: tracker ? checklistProgress(n.checklist ?? []) : null,
     skillId: String(n.skillId),
     title: n.title,
-    excerpt: excerptOf(n.contentText ?? ""),
+    // A tracker's text is its topic list, which its card shows as progress instead.
+    excerpt: tracker ? "" : excerptOf(n.contentText ?? ""),
     summary: n.summary ?? "",
     tags: n.tags ?? [],
     difficulty: n.difficulty ?? "medium",
@@ -57,6 +70,7 @@ export function noteDTO(n: NoteDoc): NoteDTO {
     content: n.content,
     source: n.source ?? "",
     flashcards: (n.flashcards ?? []).map(flashcardDTO),
+    checklist: n.kind === "tracker" ? (n.checklist ?? []).map(checklistItemDTO) : [],
   }
 }
 
@@ -83,19 +97,22 @@ export function skillDTO(s: SkillDoc, stats: SkillStatsDTO = EMPTY_SKILL_STATS):
   }
 }
 
-type StatsSource = Pick<NoteDoc, "skillId" | "srs" | "updatedAt"> & { flashcards?: { srs?: Partial<SrsFields> }[] }
+type StatsSource = Pick<NoteDoc, "skillId" | "srs" | "updatedAt"> & Partial<Pick<NoteDoc, "kind">> & { flashcards?: { srs?: Partial<SrsFields> }[] }
 
-/** Per-skill rollups computed from lightweight note projections. */
+/** Per-skill rollups computed from lightweight note projections. Trackers count as notes but aren't revised. */
 export function computeSkillStats(notes: StatsSource[], now = new Date()): Map<string, SkillStatsDTO> {
-  const acc = new Map<string, SkillStatsDTO & { scoreSum: number }>()
+  const acc = new Map<string, SkillStatsDTO & { scoreSum: number; revisable: number }>()
   for (const n of notes) {
     const key = String(n.skillId)
-    const s = acc.get(key) ?? { ...EMPTY_SKILL_STATS, scoreSum: 0 }
+    const s = acc.get(key) ?? { ...EMPTY_SKILL_STATS, scoreSum: 0, revisable: 0 }
     const srs = srsDTO(n.srs)
     s.notes += 1
-    if (new Date(srs.dueAt) <= now) s.due += 1
-    s.scoreSum += masteryScore(srs)
-    if (masteryOf(srs) === "mastered") s.mastered += 1
+    if (n.kind !== "tracker") {
+      s.revisable += 1
+      if (new Date(srs.dueAt) <= now) s.due += 1
+      s.scoreSum += masteryScore(srs)
+      if (masteryOf(srs) === "mastered") s.mastered += 1
+    }
     for (const c of n.flashcards ?? []) {
       s.flashcards += 1
       if (!c.srs?.dueAt || new Date(c.srs.dueAt) <= now) s.cardsDue += 1
@@ -106,6 +123,6 @@ export function computeSkillStats(notes: StatsSource[], now = new Date()): Map<s
     acc.set(key, s)
   }
   const out = new Map<string, SkillStatsDTO>()
-  for (const [key, { scoreSum, ...s }] of acc) out.set(key, { ...s, mastery: s.notes ? Math.round(scoreSum / s.notes) : 0 })
+  for (const [key, { scoreSum, revisable, ...s }] of acc) out.set(key, { ...s, mastery: revisable ? Math.round(scoreSum / revisable) : 0 })
   return out
 }

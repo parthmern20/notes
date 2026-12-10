@@ -16,9 +16,10 @@ interface Bucket {
   recalled: number
 }
 
-type StatsNote = Pick<NoteDoc, "_id" | "skillId" | "srs" | "stats" | "createdAt" | "updatedAt"> & {
-  flashcards?: { srs?: Partial<SrsFields> }[]
-}
+type StatsNote = Pick<NoteDoc, "_id" | "skillId" | "srs" | "stats" | "createdAt" | "updatedAt"> &
+  Partial<Pick<NoteDoc, "kind">> & {
+    flashcards?: { srs?: Partial<SrsFields> }[]
+  }
 
 interface ReviewDay {
   _id: { day: string; kind: "note" | "card" }
@@ -27,7 +28,7 @@ interface ReviewDay {
   recalled: number
 }
 
-export const GET = route(async (req) => {
+export const GET = route(async (req, _ctx, user) => {
   const tz = timeZoneOf(req)
   const requested = Number(new URL(req.url).searchParams.get("days"))
   const days = [7, 30, 90].includes(requested) ? requested : 30
@@ -37,10 +38,10 @@ export const GET = route(async (req) => {
   const since = zonedMidnight(sinceKey, tz)
 
   const [skills, notes, reviewDays] = await Promise.all([
-    Skill.find().sort({ order: 1, createdAt: 1 }).lean(),
-    Note.find({}, { skillId: 1, srs: 1, stats: 1, createdAt: 1, updatedAt: 1, "flashcards.srs": 1 }).lean<StatsNote[]>(),
+    Skill.find({ ownerId: user.id }).sort({ order: 1, createdAt: 1 }).lean(),
+    Note.find({ ownerId: user.id }, { kind: 1, skillId: 1, srs: 1, stats: 1, createdAt: 1, updatedAt: 1, "flashcards.srs": 1 }).lean<StatsNote[]>(),
     Review.aggregate<ReviewDay>([
-      { $match: { reviewedAt: { $gte: since } } },
+      { $match: { ownerId: user.id, reviewedAt: { $gte: since } } },
       {
         $group: {
           _id: { day: { $dateToString: { format: "%Y-%m-%d", date: "$reviewedAt", timezone: tz } }, kind: "$kind" },
@@ -144,8 +145,17 @@ export const GET = route(async (req) => {
   let commands = 0
   let codeBlocks = 0
   let notesThisWeek = 0
+  let trackers = 0
+  let revisable = 0
 
   for (const n of notes) {
+    if (n.createdAt >= weekAgo) notesThisWeek += 1
+    // Index trackers are ticked off, not revised: they stay out of due counts and mastery.
+    if (n.kind === "tracker") {
+      trackers += 1
+      continue
+    }
+    revisable += 1
     const srs = srsDTO(n.srs)
     counts[masteryOf(srs)] += 1
     scoreSum += masteryScore(srs)
@@ -164,7 +174,6 @@ export const GET = route(async (req) => {
     words += n.stats?.words ?? 0
     commands += n.stats?.commands ?? 0
     codeBlocks += n.stats?.codeBlocks ?? 0
-    if (n.createdAt >= weekAgo) notesThisWeek += 1
   }
 
   const skillStats = computeSkillStats(notes, now)
@@ -173,7 +182,7 @@ export const GET = route(async (req) => {
   const body: StatsDTO = {
     generatedAt: now.toISOString(),
     timeZone: tz,
-    totals: { skills: skills.length, notes: notes.length, flashcards, words, commands, codeBlocks, notesThisWeek },
+    totals: { skills: skills.length, notes: notes.length, trackers, flashcards, words, commands, codeBlocks, notesThisWeek },
     due: {
       notes: dueNotes,
       cards: dueCards,
@@ -182,7 +191,7 @@ export const GET = route(async (req) => {
       cardsReviewedToday: today?.cards ?? 0,
     },
     streak: { current, longest, activeToday },
-    mastery: { counts, average: notes.length ? Math.round(scoreSum / notes.length) : 0 },
+    mastery: { counts, average: revisable ? Math.round(scoreSum / revisable) : 0 },
     range: { days, current: period(0), previous: period(days) },
     daily,
     heatmap,

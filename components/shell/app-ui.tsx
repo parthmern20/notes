@@ -77,12 +77,14 @@ export function AppUIProvider({ children }: { children: ReactNode }) {
 
   const overlayOpen = paletteOpen || shortcutsOpen || skillDialog.open
   const inSession = pathname.startsWith("/revise/session") || pathname.startsWith("/revise/flashcards")
+  // Signed out (the sign-in page), the app's shortcuts have nothing to open.
+  const signedOut = pathname === "/login"
 
-  useHotkeys("mod+k", () => setPaletteOpen((o) => !o), { allowInInputs: true })
-  useHotkeys("?", () => setShortcutsOpen(true), { enabled: !overlayOpen })
-  useHotkeys("n", () => router.push("/notes/new"), { enabled: !overlayOpen && !inSession })
-  useHotkeys("r", () => router.push("/revise/session"), { enabled: !overlayOpen && !inSession })
-  useHotkeys("p", () => router.push("/pdf"), { enabled: !overlayOpen && !inSession && !pathname.startsWith("/pdf") })
+  useHotkeys("mod+k", () => setPaletteOpen((o) => !o), { allowInInputs: true, enabled: !signedOut })
+  useHotkeys("?", () => setShortcutsOpen(true), { enabled: !overlayOpen && !signedOut })
+  useHotkeys("n", () => router.push("/notes/new"), { enabled: !overlayOpen && !inSession && !signedOut })
+  useHotkeys("r", () => router.push("/revise/session"), { enabled: !overlayOpen && !inSession && !signedOut })
+  useHotkeys("p", () => router.push("/pdf"), { enabled: !overlayOpen && !inSession && !signedOut && !pathname.startsWith("/pdf") })
 
   const value = useMemo(() => ({ openSkillDialog, openPalette, openShortcuts }), [openSkillDialog, openPalette, openShortcuts])
 

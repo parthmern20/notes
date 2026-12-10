@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Dialog, SheetContent, Tooltip } from "@/components/ui/overlays"
 import { Kbd } from "@/components/ui/primitives"
+import { AccountMenu } from "./account-menu"
 import { ThemeToggle } from "./brand"
 import { useAppUI } from "./app-ui"
 import { SidebarContent } from "./sidebar"
@@ -49,7 +50,7 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
       <button
         type="button"
         onClick={openPalette}
-        className="group flex h-9 w-full max-w-md items-center gap-2.5 rounded-[10px] border border-border bg-surface px-3 text-left text-sm text-fg-3 shadow-soft transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-card"
+        className="group flex h-9 w-full min-w-0 max-w-md items-center gap-2.5 rounded-[10px] border border-border bg-surface px-3 text-left text-sm text-fg-3 shadow-soft transition-[border-color,box-shadow] hover:border-border-strong hover:shadow-card"
       >
         <Search className="size-4 shrink-0 transition-colors group-hover:text-primary-ink" />
         <span className="flex-1 truncate">Search notes, skills, commands…</span>
@@ -65,6 +66,7 @@ function Topbar({ onMenu }: { onMenu: () => void }) {
           <Plus />
           <span className="max-sm:sr-only">New note</span>
         </Link>
+        <AccountMenu />
       </div>
     </header>
   )
@@ -79,6 +81,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false)
 
   useEffect(() => setMobileOpen(false), [pathname])
+
+  // Signing in happens on its own, without the app around it.
+  if (pathname === "/login") return <>{children}</>
 
   if (FOCUS_ROUTES.some((r) => pathname.startsWith(r))) {
     return <main className="min-h-dvh">{children}</main>

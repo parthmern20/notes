@@ -5,10 +5,13 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
   ArrowRight,
+  ArrowUpDown,
   BookOpen,
   CodeXml,
   Download,
   Ellipsis,
+  FileDown,
+  GripHorizontal,
   LayoutGrid,
   ListChecks,
   Pencil,
@@ -20,15 +23,20 @@ import {
   Trash,
   Zap,
 } from "lucide-react"
-import { useCardQueue, useNotes, useSkill, useSnippets, type NotesQuery } from "@/lib/client/api"
+import { lessonsQuery, useCardQueue, useFeatures, useNotes, useSkill, useSnippets, type NotesQuery } from "@/lib/client/api"
 import { useDebounced, useStoredState } from "@/lib/client/hooks"
 import { shellOf, terminalCommands } from "@/lib/doc"
+import { lessonNumbers } from "@/lib/lessons"
 import { skillStyle } from "@/lib/skill-meta"
 import { MASTERY_LEVELS, MASTERY_META } from "@/lib/srs"
 import type { MasteryLevel, NoteSummaryDTO, SnippetDTO } from "@/lib/types"
 import { cn, downloadFile, safeFilename } from "@/lib/utils"
+import { ExportPdfDialog } from "@/components/export/export-pdf-dialog"
 import { Stagger, StaggerItem } from "@/components/motion/motion"
+import { LessonOrderEditor } from "@/components/notes/lesson-order"
 import { NoteCard } from "@/components/notes/note-card"
+import { SortableLessonGrid } from "@/components/notes/sortable-lessons"
+import { useLessonOrder } from "@/components/notes/use-lesson-order"
 import { CodeBlock, TerminalBlock } from "@/components/reader/note-renderer"
 import { Flashcard } from "@/components/reader/revision-kit"
 import { Takeaways } from "@/components/reader/takeaways"
@@ -53,13 +61,46 @@ function SearchBox({ value, onChange, placeholder }: { value: string; onChange: 
   )
 }
 
-function NotesTab({ skillId }: { skillId: string }) {
+function NotesTab({
+  skillId,
+  arranging,
+  onArrange,
+  onArrangeDone,
+  onExport,
+}: {
+  skillId: string
+  arranging: boolean
+  onArrange: () => void
+  onArrangeDone: () => void
+  onExport: () => void
+}) {
   const [q, setQ] = useState("")
   const dq = useDebounced(q.trim(), 250)
-  const [sort, setSort] = useState<Sort>("updated")
+  const [sort, setSort] = useStoredState<Sort>("mnemo:skill-notes-sort", "order")
   const [mastery, setMastery] = useState<"all" | MasteryLevel>("all")
   const [layout, setLayout] = useStoredState<"grid" | "row">("mnemo:notes-layout", "grid")
-  const { data: notes, isValidating } = useNotes({ skillId, q: dq || undefined, sort, mastery: mastery === "all" ? undefined : mastery })
+  const filtered = Boolean(dq) || mastery !== "all"
+  // Every lesson in lesson order can be dragged into a new place. That list shares its cache with
+  // the arrange view and the PDF export; searches, filters and other sorts use their own.
+  const sortable = sort === "order" && !filtered
+  const ordered = useLessonOrder(skillId, sortable)
+  const other = useNotes({ skillId, q: dq || undefined, sort, mastery: mastery === "all" ? undefined : mastery }, !sortable)
+  const notes = sortable ? ordered.lessons : other.data
+  const isValidating = !sortable && other.isValidating
+  const numbers = useMemo(() => (sortable && notes ? lessonNumbers(notes) : null), [sortable, notes])
+  const gridClass = layout === "grid" ? "grid gap-4 sm:grid-cols-2 xl:grid-cols-3" : "grid gap-1 rounded-2xl border border-border bg-surface p-2"
+
+  if (arranging) {
+    return (
+      <LessonOrderEditor
+        skillId={skillId}
+        onDone={() => {
+          setSort("order")
+          onArrangeDone()
+        }}
+      />
+    )
+  }
 
   return (
     <div className="grid gap-5">
@@ -78,6 +119,7 @@ function NotesTab({ skillId }: { skillId: string }) {
           value={sort}
           onValueChange={setSort}
           options={[
+            { value: "order", label: "Lesson order" },
             { value: "updated", label: "Recently edited" },
             { value: "created", label: "Newest" },
             { value: "title", label: "Title A–Z" },
@@ -85,17 +127,24 @@ function NotesTab({ skillId }: { skillId: string }) {
             { value: "mastery", label: "Weakest first" },
           ]}
         />
-        <Segmented
-          size="sm"
-          className="ml-auto"
-          value={layout}
-          onChange={setLayout}
-          ariaLabel="Layout"
-          options={[
-            { value: "grid", label: <span className="sr-only">Grid</span>, icon: <LayoutGrid /> },
-            { value: "row", label: <span className="sr-only">List</span>, icon: <Rows3 /> },
-          ]}
-        />
+        <div className="ml-auto flex items-center gap-2">
+          <Button size="sm" onClick={onArrange} disabled={!notes?.length && !filtered} title="Put this skill's lessons in the order you study them">
+            <ArrowUpDown /> <span className="max-sm:sr-only">Arrange</span>
+          </Button>
+          <Button size="sm" onClick={onExport} title="Download lessons as one PDF">
+            <FileDown /> <span className="max-sm:sr-only">Export PDF</span>
+          </Button>
+          <Segmented
+            size="sm"
+            value={layout}
+            onChange={setLayout}
+            ariaLabel="Layout"
+            options={[
+              { value: "grid", label: <span className="sr-only">Grid</span>, icon: <LayoutGrid /> },
+              { value: "row", label: <span className="sr-only">List</span>, icon: <Rows3 /> },
+            ]}
+          />
+        </div>
       </div>
       {!notes ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -117,14 +166,30 @@ function NotesTab({ skillId }: { skillId: string }) {
             )
           }
         />
+      ) : sortable && numbers ? (
+        <div className="grid gap-3">
+          {notes.length > 1 && (
+            <p className="flex items-center gap-1.5 text-xs text-fg-3">
+              <GripHorizontal className="size-3.5 shrink-0" />
+              <span>
+                Drag a lesson to move it — the new order is saved straight away. <span className="max-sm:hidden">Keyboard: focus a card&apos;s handle and press Space.</span>
+              </span>
+            </p>
+          )}
+          <SortableLessonGrid
+            key={`${layout}-${notes.length}`}
+            notes={notes}
+            layout={layout}
+            numbers={numbers}
+            className={cn(gridClass, layout === "grid" && "pt-1")}
+            onMove={(m) => ordered.move(m.ids, { title: notes.find((n) => n.id === m.id)?.title ?? "Lesson", to: m.to })}
+          />
+        </div>
       ) : (
-        <Stagger
-          key={`${layout}-${notes.length}`}
-          className={cn("transition-opacity", isValidating && "opacity-60", layout === "grid" ? "grid gap-4 sm:grid-cols-2 xl:grid-cols-3" : "grid gap-1 rounded-2xl border border-border bg-surface p-2")}
-        >
+        <Stagger key={`${layout}-${notes.length}`} className={cn("transition-opacity", isValidating && "opacity-60", gridClass)}>
           {notes.map((n) => (
             <StaggerItem key={n.id}>
-              <NoteCard note={n} layout={layout} />
+              <NoteCard note={n} layout={layout} lesson={numbers?.get(n.id)} />
             </StaggerItem>
           ))}
         </Stagger>
@@ -133,8 +198,9 @@ function NotesTab({ skillId }: { skillId: string }) {
   )
 }
 
-function QuickReviseTab({ notes }: { notes?: NoteSummaryDTO[] }) {
-  if (!notes) return <Skeleton className="h-64 rounded-2xl" />
+function QuickReviseTab({ notes: all }: { notes?: NoteSummaryDTO[] }) {
+  if (!all) return <Skeleton className="h-64 rounded-2xl" />
+  const notes = all.filter((n) => n.kind !== "tracker") // trackers have topics, not takeaways
   if (!notes.length) return <EmptyState icon={<ListChecks />} title="Nothing to skim yet" description="Key takeaways from every note in this skill will appear here." />
   const withTakeaways = notes.filter((n) => n.summary.trim())
   return (
@@ -314,13 +380,25 @@ function CardsTab({ skillId }: { skillId: string }) {
 export function SkillDetailView({ id }: { id: string }) {
   const router = useRouter()
   const { data: skill, error, mutate } = useSkill(id)
-  const [tab, setTab] = useStoredState<Tab>(`mnemo:skill-tab`, "notes")
-  const { data: quickNotes } = useNotes({ skillId: id, sort: "created", limit: 500 }, tab === "quick")
+  const [storedTab, setTab] = useStoredState<Tab>(`mnemo:skill-tab`, "notes")
+  const { flashcards } = useFeatures()
+  // The Flashcards tab is the admin's; anyone else lands on Notes.
+  const tab: Tab = storedTab === "cards" && !flashcards ? "notes" : storedTab
+  const { data: quickNotes } = useNotes(lessonsQuery(id), tab === "quick")
   const { edit, remove, newNote } = useSkillActions()
+  const [arranging, setArranging] = useState(false)
+  const [exporting, setExporting] = useState(false)
 
   useEffect(() => {
     if (skill) document.title = `${skill.name} · Mnemo`
   }, [skill])
+
+  useEffect(() => setArranging(false), [id])
+
+  const arrange = () => {
+    setTab("notes")
+    setArranging(true)
+  }
 
   if (error && !skill) return <ErrorState error={error} onRetry={() => mutate()} title="Couldn't open this skill" />
   if (!skill) {
@@ -336,7 +414,7 @@ export function SkillDetailView({ id }: { id: string }) {
   const s = skill.stats
   const chips = [
     { label: "notes", value: s.notes },
-    { label: "flashcards", value: s.flashcards },
+    ...(flashcards ? [{ label: "flashcards", value: s.flashcards }] : []),
     { label: "due", value: s.due + s.cardsDue },
     { label: "mastery", value: `${s.mastery}%` },
   ]
@@ -364,9 +442,11 @@ export function SkillDetailView({ id }: { id: string }) {
             <Button variant="secondary" onClick={() => newNote(skill)}>
               <Plus /> New note
             </Button>
-            <Link href={`/revise/flashcards?skill=${skill.id}`} className={buttonVariants({ variant: "secondary" })}>
-              <Zap /> Flashcards
-            </Link>
+            {flashcards && (
+              <Link href={`/revise/flashcards?skill=${skill.id}`} className={buttonVariants({ variant: "secondary" })}>
+                <Zap /> Flashcards
+              </Link>
+            )}
             <Link href={`/revise/session?skill=${skill.id}${s.due ? "" : "&mode=all"}`} className={buttonVariants({ variant: "primary" })}>
               <Repeat /> {s.due ? `Revise ${s.due} due` : "Revise all"}
             </Link>
@@ -375,6 +455,15 @@ export function SkillDetailView({ id }: { id: string }) {
                 <Ellipsis />
               </DropdownMenuTrigger>
               <DropdownMenuContent>
+                <DropdownMenuItem icon={<ListChecks />} onSelect={() => router.push(`/notes/new?type=tracker&skill=${skill.id}`)}>
+                  New index tracker
+                </DropdownMenuItem>
+                <DropdownMenuItem icon={<ArrowUpDown />} onSelect={arrange} disabled={!s.notes}>
+                  Arrange lessons
+                </DropdownMenuItem>
+                <DropdownMenuItem icon={<FileDown />} onSelect={() => setExporting(true)}>
+                  Export as PDF
+                </DropdownMenuItem>
                 <DropdownMenuItem icon={<Pencil />} onSelect={() => edit(skill)}>
                   Edit skill
                 </DropdownMenuItem>
@@ -395,14 +484,24 @@ export function SkillDetailView({ id }: { id: string }) {
           { value: "notes", label: "Notes", icon: <BookOpen />, count: s.notes },
           { value: "quick", label: "Quick revise", icon: <ListChecks /> },
           { value: "cheatsheet", label: "Cheat sheet", icon: <SquareTerminal /> },
-          { value: "cards", label: "Flashcards", icon: <Zap />, count: s.flashcards },
+          ...(flashcards ? [{ value: "cards" as const, label: "Flashcards", icon: <Zap />, count: s.flashcards }] : []),
         ]}
       />
 
-      {tab === "notes" && <NotesTab skillId={skill.id} />}
+      {tab === "notes" && (
+        <NotesTab
+          skillId={skill.id}
+          arranging={arranging}
+          onArrange={() => setArranging(true)}
+          onArrangeDone={() => setArranging(false)}
+          onExport={() => setExporting(true)}
+        />
+      )}
       {tab === "quick" && <QuickReviseTab notes={quickNotes} />}
       {tab === "cheatsheet" && <CheatSheetTab skillId={skill.id} skillName={skill.name} />}
-      {tab === "cards" && <CardsTab skillId={skill.id} />}
+      {tab === "cards" && flashcards && <CardsTab skillId={skill.id} />}
+
+      <ExportPdfDialog skill={skill} open={exporting} onOpenChange={setExporting} />
     </div>
   )
 }

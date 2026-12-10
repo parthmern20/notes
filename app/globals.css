@@ -876,6 +876,36 @@ html.dark:root {
 .anim-sheet[data-state="open"] { animation: sheet-in 0.3s cubic-bezier(0.2, 0.9, 0.3, 1); }
 .anim-sheet[data-state="closed"] { animation: sheet-out 0.2s ease-in; }
 
+/* ───────────────────────── Lesson drag & drop ───────────────────────── */
+
+/* The card being dragged lifts and tilts; as it drops it settles back flat into its slot. */
+.lesson-lift {
+  transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.3), box-shadow 0.22s ease;
+}
+.lesson-lift.is-lifted {
+  transform: scale(1.035) rotate(-1.2deg);
+  box-shadow: 0 30px 60px -20px rgb(16 24 40 / 0.45), 0 0 0 2px var(--ring);
+}
+.lesson-lift--row.is-lifted {
+  transform: scale(1.012);
+}
+.is-dropping .lesson-lift.is-lifted {
+  transform: none;
+  box-shadow: var(--shadow-md);
+}
+.dark .lesson-lift.is-lifted {
+  box-shadow: 0 30px 60px -20px rgb(0 0 0 / 0.7), 0 0 0 2px var(--ring);
+}
+/* The slot the card left: a faint, dashed outline the other cards flow around. */
+.lesson-slot > a {
+  opacity: 0.35;
+  outline: 2px dashed color-mix(in oklab, var(--primary) 55%, transparent);
+  outline-offset: -2px;
+}
+.lesson-slot > button {
+  visibility: hidden;
+}
+
 .reduce-motion *,
 .reduce-motion *::before,
 .reduce-motion *::after {

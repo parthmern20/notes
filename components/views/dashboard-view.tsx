@@ -13,6 +13,7 @@ import {
   FileText,
   Flame,
   Layers,
+  ListChecks,
   PartyPopper,
   Plus,
   Repeat,
@@ -21,10 +22,10 @@ import {
   Trophy,
   Zap,
 } from "lucide-react"
-import { useNotes, usePdf, useQueue, useSkills, useStats } from "@/lib/client/api"
+import { useFeatures, useNotes, usePdf, useQueue, useSkills, useStats } from "@/lib/client/api"
 import { useStoredState } from "@/lib/client/hooks"
 import { formatBytes } from "@/lib/pdf"
-import type { PdfDTO, StatsDTO } from "@/lib/types"
+import type { NoteSummaryDTO, PdfDTO, SkillDTO, StatsDTO } from "@/lib/types"
 import { cn, formatMinutes, formatNumber, greeting, plural } from "@/lib/utils"
 import { ActivityHeatmap } from "@/components/charts/activity-heatmap"
 import { bucketize, ChartCard, StatTile } from "@/components/charts/chart-card"
@@ -33,7 +34,8 @@ import { ForecastChart, TrendChart } from "@/components/charts/trend-charts"
 import { AnimatedNumber, spotlightHandlers, Stagger, StaggerItem } from "@/components/motion/motion"
 import { NoteCard } from "@/components/notes/note-card"
 import { useAppUI } from "@/components/shell/app-ui"
-import { MASTERY_COLOR } from "@/components/skills/skill-visuals"
+import { TrackerBar, TrackerPercent } from "@/components/notes/tracker-progress"
+import { MASTERY_COLOR, SkillDot } from "@/components/skills/skill-visuals"
 import { buttonVariants } from "@/components/ui/button"
 import { Card, CardHeader, EmptyState, Skeleton } from "@/components/ui/primitives"
 import { Segmented } from "@/components/ui/segmented"
@@ -54,6 +56,7 @@ function Aurora() {
 }
 
 function Hero({ stats }: { stats: StatsDTO }) {
+  const { flashcards } = useFeatures()
   const dueTotal = stats.due.notes + stats.due.cards
   const doneToday = stats.due.reviewedToday + stats.due.cardsReviewedToday
   const goal = doneToday + dueTotal
@@ -85,7 +88,8 @@ function Hero({ stats }: { stats: StatsDTO }) {
                   items due for revision
                   <br />
                   <span className="text-fg-3">
-                    {plural(stats.due.notes, "note")} · {plural(stats.due.cards, "flashcard")}
+                    {plural(stats.due.notes, "note")}
+                    {flashcards && ` · ${plural(stats.due.cards, "flashcard")}`}
                     {stats.due.newNotes > 0 && ` · ${stats.due.newNotes} new`}
                   </span>
                 </>
@@ -97,10 +101,12 @@ function Hero({ stats }: { stats: StatsDTO }) {
               <Repeat /> {caughtUp ? "Practice anyway" : "Start revision"}
               <ArrowRight className="transition-transform group-hover:translate-x-0.5" />
             </Link>
-            <Link href="/revise/flashcards" className={buttonVariants({ variant: "secondary", size: "lg" })}>
-              <Zap /> Flashcards
-              {stats.due.cards > 0 && <span className="rounded-full bg-primary-soft px-1.5 text-xs text-primary-ink">{stats.due.cards}</span>}
-            </Link>
+            {flashcards && (
+              <Link href="/revise/flashcards" className={buttonVariants({ variant: "secondary", size: "lg" })}>
+                <Zap /> Flashcards
+                {stats.due.cards > 0 && <span className="rounded-full bg-primary-soft px-1.5 text-xs text-primary-ink">{stats.due.cards}</span>}
+              </Link>
+            )}
             <Link href="/notes/new" className={buttonVariants({ variant: "ghost", size: "lg" })}>
               <Plus /> New note
             </Link>
@@ -168,12 +174,48 @@ function ContinueReading({ pdf }: { pdf: PdfDTO }) {
   )
 }
 
+/** Index trackers, each with its share of topics done. */
+function CourseProgress({ trackers, skills }: { trackers: NoteSummaryDTO[]; skills: Map<string, SkillDTO> }) {
+  return (
+    <Card>
+      <CardHeader
+        icon={<ListChecks />}
+        title="Course progress"
+        description="Topics ticked off in your index trackers"
+        action={
+          <Link href="/notes?type=tracker" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+            All trackers <ArrowRight />
+          </Link>
+        }
+      />
+      <div className="grid gap-x-4 gap-y-1 p-3 sm:grid-cols-2 xl:grid-cols-3">
+        {trackers.map((t) => {
+          const progress = t.progress ?? { total: 0, done: 0 }
+          const skill = skills.get(t.skillId)
+          return (
+            <Link key={t.id} href={`/notes/${t.id}`} className="group grid gap-2 rounded-xl px-3 py-3 transition-colors hover:bg-surface-2">
+              <div className="flex items-center gap-2">
+                {skill && <SkillDot color={skill.color} />}
+                <span className="min-w-0 flex-1 truncate text-sm font-medium transition-colors group-hover:text-primary-ink">{t.title}</span>
+                <TrackerPercent progress={progress} className="text-sm" />
+              </div>
+              <TrackerBar progress={progress} size="sm" label={`${t.title}: topics completed`} />
+              <div className="text-xs text-fg-3">{progress.total ? `${progress.done} of ${plural(progress.total, "topic")}` : "No topics yet"}</div>
+            </Link>
+          )
+        })}
+      </div>
+    </Card>
+  )
+}
+
 function Onboarding() {
   const { openSkillDialog } = useAppUI()
+  const { flashcards } = useFeatures()
   const steps = [
     { icon: <Layers />, title: "Create a skill", text: "One per technology or subject — AWS, Docker, Python, System Design…" },
     { icon: <SquareTerminal />, title: "Write rich notes", text: "Headings, highlights, code snippets, terminal commands, callouts and tables." },
-    { icon: <Brain />, title: "Revise smartly", text: "Spaced repetition schedules each note and flashcard right before you'd forget it." },
+    { icon: <Brain />, title: "Revise smartly", text: `Spaced repetition schedules each note${flashcards ? " and flashcard" : ""} right before you'd forget it.` },
   ]
   return (
     <Card className="relative overflow-hidden p-8 sm:p-12">
@@ -244,7 +286,9 @@ export function DashboardView() {
   const { data: skills } = useSkills()
   const { data: due = [] } = useQueue({ mode: "due", limit: 5 })
   const { data: recent = [] } = useNotes({ sort: "updated", limit: 5 })
+  const { data: trackers = [] } = useNotes({ kind: "tracker", sort: "updated", limit: 6 }, Boolean(stats?.totals.trackers))
   const { data: pdf } = usePdf()
+  const { flashcards } = useFeatures()
   const skillMap = useMemo(() => new Map(skills?.map((s) => [s.id, s])), [skills])
 
   const series = useMemo(() => {
@@ -290,10 +334,20 @@ export function DashboardView() {
 
       <StaggerItem className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatTile label="Notes" value={stats.totals.notes} icon={<BookOpen />} hint={`${plural(stats.totals.skills, "skill")} · ${stats.totals.notesThisWeek} new this week`} />
-        <StatTile label="Flashcards" value={stats.totals.flashcards} icon={<Zap />} hint={`${stats.due.cards} due now`} />
+        {flashcards ? (
+          <StatTile label="Flashcards" value={stats.totals.flashcards} icon={<Zap />} hint={`${stats.due.cards} due now`} />
+        ) : (
+          <StatTile label="Index trackers" value={stats.totals.trackers} icon={<ListChecks />} hint="Courses you're following" />
+        )}
         <StatTile label="Commands saved" value={stats.totals.commands} icon={<SquareTerminal />} hint={`${plural(stats.totals.codeBlocks, "code snippet")}`} />
-        <StatTile label="Average mastery" value={avgMastery} format={(n) => `${Math.round(n)}`} suffix="%" icon={<Brain />} hint={`${stats.mastery.counts.mastered} of ${stats.totals.notes} notes mastered`} />
+        <StatTile label="Average mastery" value={avgMastery} format={(n) => `${Math.round(n)}`} suffix="%" icon={<Brain />} hint={`${stats.mastery.counts.mastered} of ${stats.totals.notes - stats.totals.trackers} notes mastered`} />
       </StaggerItem>
+
+      {trackers.length > 0 && (
+        <StaggerItem>
+          <CourseProgress trackers={trackers} skills={skillMap} />
+        </StaggerItem>
+      )}
 
       {pdf && (
         <StaggerItem>
@@ -305,7 +359,7 @@ export function DashboardView() {
         <ChartCard
           className="lg:col-span-2"
           title="Study activity"
-          description="Reviews, flashcards and new notes per day"
+          description={flashcards ? "Reviews, flashcards and new notes per day" : "Reviews and new notes per day"}
           icon={<CalendarDays />}
           table={{
             columns: ["Day", "Activities"],
@@ -362,11 +416,15 @@ export function DashboardView() {
         </ChartCard>
         <ChartCard
           title="Upcoming reviews"
-          description="Notes and flashcards due over the next 14 days"
+          description={flashcards ? "Notes and flashcards due over the next 14 days" : "Notes due over the next 14 days"}
           icon={<CalendarDays />}
-          table={{ columns: ["Day", "Notes", "Flashcards"], rows: stats.forecast.map((f) => [f.date, f.notes, f.cards]) }}
+          table={
+            flashcards
+              ? { columns: ["Day", "Notes", "Flashcards"], rows: stats.forecast.map((f) => [f.date, f.notes, f.cards]) }
+              : { columns: ["Day", "Notes"], rows: stats.forecast.map((f) => [f.date, f.notes]) }
+          }
         >
-          <ForecastChart data={stats.forecast} />
+          <ForecastChart data={stats.forecast} cards={flashcards} />
         </ChartCard>
       </StaggerItem>
 

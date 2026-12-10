@@ -1,4 +1,5 @@
 import type { PipelineStage, Types } from "mongoose"
+import { requireFlashcards } from "@/lib/server/auth"
 import { json, route, toObjectId } from "@/lib/server/http"
 import { Note, type FlashcardDoc } from "@/lib/server/models"
 import { flashcardDTO } from "@/lib/server/serialize"
@@ -11,12 +12,13 @@ interface Row {
   flashcards: FlashcardDoc
 }
 
-// Flashcards to study, flattened across notes. Modes: due (default) or all.
-export const GET = route(async (req) => {
+// Flashcards to study, flattened across notes. Modes: due (default) or all. Admin only.
+export const GET = route(async (req, _ctx, user) => {
+  requireFlashcards(user)
   const p = new URL(req.url).searchParams
   const skillId = p.get("skillId")
   const noteId = p.get("noteId")
-  const match: Record<string, unknown> = {}
+  const match: Record<string, unknown> = { ownerId: user.id }
   if (skillId) match.skillId = toObjectId(skillId)
   if (noteId) match._id = toObjectId(noteId)
   const limit = Math.min(500, Math.max(1, Number(p.get("limit")) || 200))

@@ -9,8 +9,11 @@ import {
   Brain,
   FileText,
   Keyboard,
+  KeyRound,
   Layers,
   LayoutDashboard,
+  ListChecks,
+  LogOut,
   Monitor,
   Moon,
   Plus,
@@ -18,10 +21,12 @@ import {
   Search,
   Settings,
   Sun,
+  Users,
   Zap,
 } from "lucide-react"
-import { searchApi, useNotes, useSkills } from "@/lib/client/api"
+import { searchApi, useFeatures, useNotes, useSkills } from "@/lib/client/api"
 import { useDebounced } from "@/lib/client/hooks"
+import { signOut } from "@/lib/client/session"
 import type { SearchResponse } from "@/lib/types"
 import { SkillDot, SkillIcon } from "@/components/skills/skill-visuals"
 import { Kbd } from "@/components/ui/primitives"
@@ -33,6 +38,8 @@ interface Action {
   keywords?: string
   shortcut?: string
   run: () => void
+  /** Offered only to the admin, or only to accounts with flashcards. */
+  only?: "admin" | "flashcards"
 }
 
 const itemClass =
@@ -59,6 +66,7 @@ export function CommandPalette({
   const [searching, setSearching] = useState(false)
   const { data: skills = [] } = useSkills()
   const { data: recent = [] } = useNotes({ sort: "updated", limit: 6 }, open)
+  const features = useFeatures()
 
   useEffect(() => {
     if (!open) setQuery("")
@@ -93,8 +101,15 @@ export function CommandPalette({
     () => [
       { id: "new-note", label: "New note", icon: <Plus />, keywords: "create write add", shortcut: "N", run: () => go("/notes/new") },
       { id: "new-skill", label: "New skill", icon: <Layers />, keywords: "create add category", run: () => run(onNewSkill) },
+      {
+        id: "new-tracker",
+        label: "New index tracker",
+        icon: <ListChecks />,
+        keywords: "create course index topics checklist progress syllabus contents track",
+        run: () => go("/notes/new?type=tracker"),
+      },
       { id: "revise", label: "Start revision session", icon: <Repeat />, keywords: "review study due", shortcut: "R", run: () => go("/revise/session") },
-      { id: "cards", label: "Study flashcards", icon: <Zap />, keywords: "quiz recall cards", run: () => go("/revise/flashcards") },
+      { id: "cards", label: "Study flashcards", icon: <Zap />, keywords: "quiz recall cards", run: () => go("/revise/flashcards"), only: "flashcards" },
       { id: "dash", label: "Go to dashboard", icon: <LayoutDashboard />, keywords: "home progress stats", run: () => go("/") },
       { id: "skills", label: "Go to skills", icon: <Layers />, run: () => go("/skills") },
       { id: "notes", label: "Go to all notes", icon: <BookOpen />, run: () => go("/notes") },
@@ -107,6 +122,9 @@ export function CommandPalette({
         run: () => go("/pdf"),
       },
       { id: "settings", label: "Settings & backup", icon: <Settings />, keywords: "export import backup", run: () => go("/settings") },
+      { id: "account", label: "Change password", icon: <KeyRound />, keywords: "account password security", run: () => go("/settings#account") },
+      { id: "users", label: "Manage users", icon: <Users />, keywords: "accounts people add user password admin", run: () => go("/admin/users"), only: "admin" },
+      { id: "sign-out", label: "Sign out", icon: <LogOut />, keywords: "log out logout exit account switch", run: () => run(() => void signOut()) },
       { id: "light", label: "Theme: Light", icon: <Sun />, keywords: "appearance", run: () => run(() => setTheme("light")) },
       { id: "dark", label: "Theme: Dark", icon: <Moon />, keywords: "appearance", run: () => run(() => setTheme("dark")) },
       { id: "system", label: "Theme: System", icon: <Monitor />, keywords: "appearance auto", run: () => run(() => setTheme("system")) },
@@ -117,7 +135,8 @@ export function CommandPalette({
   )
 
   const q = query.trim().toLowerCase()
-  const visibleActions = q ? actions.filter((a) => `${a.label} ${a.keywords ?? ""}`.toLowerCase().includes(q)) : actions.slice(0, 5)
+  const allowed = actions.filter((a) => !a.only || features[a.only])
+  const visibleActions = q ? allowed.filter((a) => `${a.label} ${a.keywords ?? ""}`.toLowerCase().includes(q)) : allowed.slice(0, 5)
   const skillById = new Map(skills.map((s) => [s.id, s]))
   const visibleSkills = q ? skills.filter((s) => s.name.toLowerCase().includes(q)) : []
   const noteHits = q ? (results?.notes ?? []) : []
@@ -160,7 +179,7 @@ export function CommandPalette({
               const skill = skillById.get(n.skillId)
               return (
                 <Command.Item key={n.id} value={`note-${n.id}`} onSelect={() => go(`/notes/${n.id}`)} className={`${itemClass} h-auto py-2.5`}>
-                  <FileText className="text-fg-3" />
+                  {n.kind === "tracker" ? <ListChecks className="text-fg-3" /> : <FileText className="text-fg-3" />}
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="truncate font-medium text-fg">{n.title}</span>
@@ -193,7 +212,7 @@ export function CommandPalette({
               const skill = skillById.get(n.skillId)
               return (
                 <Command.Item key={n.id} value={`recent-${n.id}`} onSelect={() => go(`/notes/${n.id}`)} className={itemClass}>
-                  <FileText className="text-fg-3" />
+                  {n.kind === "tracker" ? <ListChecks className="text-fg-3" /> : <FileText className="text-fg-3" />}
                   <span className="flex-1 truncate text-fg">{n.title}</span>
                   {skill && (
                     <span className="flex items-center gap-1.5 text-xs text-fg-3">

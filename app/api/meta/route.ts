@@ -1,4 +1,5 @@
 import { AI_MODEL, aiConfigured } from "@/lib/server/ai"
+import { json, route } from "@/lib/server/http"
 import type { MetaDTO } from "@/lib/types"
 
 function databaseName(): string | null {
@@ -7,8 +8,8 @@ function databaseName(): string | null {
   return match?.[1] ?? null
 }
 
-export function GET() {
+export const GET = route(async () => {
   const ai = aiConfigured()
   const body: MetaDTO = { ai, aiModel: ai ? AI_MODEL : null, database: databaseName() }
-  return Response.json(body)
-}
+  return json(body)
+})

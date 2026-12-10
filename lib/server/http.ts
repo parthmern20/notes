@@ -2,17 +2,12 @@ import mongoose from "mongoose"
 import { NextResponse } from "next/server"
 import { ZodError, type ZodType } from "zod"
 import { resolveTimeZone } from "@/lib/dates"
+import { clearedSessionCookie, readCookie, requireSession, type SessionUser } from "./auth"
 import { connectDB, DatabaseConfigError } from "./db"
+import { HttpError } from "./errors"
 
-export class HttpError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-    public details?: unknown,
-  ) {
-    super(message)
-  }
-}
+export { HttpError }
+export type { SessionUser }
 
 function isConnectionError(err: unknown): boolean {
   if (err instanceof DatabaseConfigError) return true
@@ -28,9 +23,13 @@ function isQuotaError(err: unknown): boolean {
   return /space quota/i.test((err as { message?: string } | null)?.message ?? "")
 }
 
-function errorResponse(err: unknown): Response {
+function errorResponse(err: unknown, req: Request): Response {
   if (err instanceof HttpError) {
-    return NextResponse.json({ error: err.message, details: err.details }, { status: err.status })
+    const res = NextResponse.json({ error: err.message, details: err.details }, { status: err.status })
+    // A cookie that no longer opens a session (expired, signed out elsewhere) is dropped, so the
+    // sign-in page doesn't keep sending the browser back here.
+    if (err.status === 401 && readCookie(req)) res.headers.append("set-cookie", clearedSessionCookie(req))
+    return res
   }
   if (err instanceof ZodError) {
     const details = err.issues.map((i) => ({ path: i.path.join("."), message: i.message }))
@@ -64,14 +63,55 @@ function errorResponse(err: unknown): Response {
   return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 })
 }
 
-/** Wraps a route handler: connects to the database (unless `db: false`) and maps thrown errors to JSON responses. */
-export function route<Ctx>(handler: (req: Request, ctx: Ctx) => Promise<Response>, { db = true } = {}) {
+/**
+ * Refuses requests that change data when they come from another site. The session cookie is
+ * SameSite=Lax already; this is a second lock on the door.
+ */
+function assertSameOrigin(req: Request) {
+  if (req.method === "GET" || req.method === "HEAD") return
+  const origin = req.headers.get("origin")
+  if (!origin) return // not sent by a browser
+  const host = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || req.headers.get("host")
+  let from: string | null = null
+  try {
+    from = new URL(origin).host
+  } catch {
+    from = null
+  }
+  if (!host || from !== host) throw new HttpError(403, "This request came from another site and was refused.")
+}
+
+/**
+ * Wraps a route handler for a signed-in account: connects to the database, checks the session (and
+ * the role, with `auth: "admin"`), passes the account to the handler and maps thrown errors to JSON.
+ * Every query a handler makes must be scoped to `user.id`.
+ */
+export function route<Ctx>(
+  handler: (req: Request, ctx: Ctx, user: SessionUser) => Promise<Response>,
+  { auth = "user" }: { auth?: "user" | "admin" } = {},
+) {
   return async (req: Request, ctx: Ctx): Promise<Response> => {
     try {
-      if (db) await connectDB()
+      assertSameOrigin(req)
+      await connectDB()
+      const { user } = await requireSession(req)
+      if (auth === "admin" && user.role !== "admin") throw new HttpError(403, "Only the admin can do that.")
+      return await handler(req, ctx, user)
+    } catch (err) {
+      return errorResponse(err, req)
+    }
+  }
+}
+
+/** For the few routes that work signed out — signing in, for one. */
+export function publicRoute<Ctx>(handler: (req: Request, ctx: Ctx) => Promise<Response>) {
+  return async (req: Request, ctx: Ctx): Promise<Response> => {
+    try {
+      assertSameOrigin(req)
+      await connectDB()
       return await handler(req, ctx)
     } catch (err) {
-      return errorResponse(err)
+      return errorResponse(err, req)
     }
   }
 }

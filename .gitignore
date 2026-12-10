@@ -27,3 +27,6 @@ next-env.d.ts
 
 # PDF.js runtime files, copied from node_modules by scripts/copy-pdfjs.mjs
 /public/pdfjs
+
+# Fonts embedded in PDF exports, copied from node_modules by scripts/copy-pdf-fonts.mjs
+/public/pdf-fonts

@@ -5,6 +5,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // The floating dev badge sits on top of the sidebar's footer controls.
   devIndicators: false,
+  experimental: {
+    agentUpgrade: "security",
+  },
 }
 
 export default nextConfig

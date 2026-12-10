@@ -4,7 +4,7 @@ import { useState } from "react"
 import Link from "next/link"
 import { motion } from "motion/react"
 import { ArrowRight, Brain, Flame, Repeat, Sparkles, Star, Target, Zap } from "lucide-react"
-import { useSkills, useStats } from "@/lib/client/api"
+import { useFeatures, useSkills, useStats } from "@/lib/client/api"
 import { formatInterval, previewIntervals, RATING_META, RATINGS } from "@/lib/srs"
 import type { ReviewMode } from "@/lib/types"
 import { cn, plural } from "@/lib/utils"
@@ -68,6 +68,7 @@ function BigAction({
 export function ReviseView() {
   const { data: stats } = useStats(30)
   const { data: skills } = useSkills()
+  const { flashcards } = useFeatures()
   const [scope, setScope] = useState("all")
   const [mode, setMode] = useState<ReviewMode>("due")
 
@@ -96,7 +97,7 @@ export function ReviseView() {
           <Skeleton className="h-52 rounded-3xl" />
         </div>
       ) : (
-        <Stagger className="grid gap-5 md:grid-cols-2">
+        <Stagger className={cn("grid gap-5", flashcards && "md:grid-cols-2")}>
           <StaggerItem>
             <BigAction
               href="/revise/session"
@@ -108,17 +109,19 @@ export function ReviseView() {
               accent="bg-[radial-gradient(circle,rgb(124_108_255/0.55),transparent_70%)]"
             />
           </StaggerItem>
-          <StaggerItem>
-            <BigAction
-              href="/revise/flashcards"
-              icon={<Zap />}
-              title="Flashcards"
-              count={stats.due.cards}
-              unit={stats.due.cards === 1 ? "card due" : "cards due"}
-              text="Flip, answer from memory, rate. Fast and effective."
-              accent="bg-[radial-gradient(circle,rgb(34_190_240/0.5),transparent_70%)]"
-            />
-          </StaggerItem>
+          {flashcards && (
+            <StaggerItem>
+              <BigAction
+                href="/revise/flashcards"
+                icon={<Zap />}
+                title="Flashcards"
+                count={stats.due.cards}
+                unit={stats.due.cards === 1 ? "card due" : "cards due"}
+                text="Flip, answer from memory, rate. Fast and effective."
+                accent="bg-[radial-gradient(circle,rgb(34_190_240/0.5),transparent_70%)]"
+              />
+            </StaggerItem>
+          )}
         </Stagger>
       )}
 
@@ -160,7 +163,7 @@ export function ReviseView() {
               <Link href={`/revise/session?${skillParam}mode=${mode}`} className={buttonVariants({ variant: "primary" })}>
                 <Repeat /> Review notes
               </Link>
-              {(mode === "due" || mode === "all") && (
+              {flashcards && (mode === "due" || mode === "all") && (
                 <Link href={`/revise/flashcards?${skillParam}mode=${mode}`} className={buttonVariants({ variant: "secondary" })}>
                   <Zap /> Study flashcards
                 </Link>
@@ -202,7 +205,7 @@ export function ReviseView() {
                     <div className="min-w-0">
                       <div className="truncate font-medium">{s.name}</div>
                       <div className="text-xs text-fg-3">
-                        {plural(s.stats.due, "note")} due · {plural(s.stats.cardsDue, "card")} due
+                        {plural(s.stats.due, "note")} due{flashcards && ` · ${plural(s.stats.cardsDue, "card")} due`}
                       </div>
                     </div>
                   </Link>
@@ -214,7 +217,7 @@ export function ReviseView() {
                     <Link href={`/revise/session?skill=${s.id}${s.stats.due ? "" : "&mode=all"}`} className={buttonVariants({ variant: s.stats.due ? "primary" : "secondary", size: "sm" })}>
                       <Repeat /> {s.stats.due ? "Review" : "Practise"}
                     </Link>
-                    {s.stats.flashcards > 0 && (
+                    {flashcards && s.stats.flashcards > 0 && (
                       <Link href={`/revise/flashcards?skill=${s.id}${s.stats.cardsDue ? "" : "&mode=all"}`} className={buttonVariants({ variant: "secondary", size: "sm" })}>
                         <Zap /> Cards
                       </Link>

@@ -1,12 +1,12 @@
 import { json, route, toObjectId } from "@/lib/server/http"
 import { Note } from "@/lib/server/models"
-import { LIST_PROJECTION } from "@/lib/server/notes"
+import { LIST_PROJECTION, NOT_TRACKER } from "@/lib/server/notes"
 import { noteSummaryDTO } from "@/lib/server/serialize"
 
 // Notes to revise, most urgent first. Modes: due (default), all, weak, important.
-export const GET = route(async (req) => {
+export const GET = route(async (req, _ctx, user) => {
   const p = new URL(req.url).searchParams
-  const filter: Record<string, unknown> = {}
+  const filter: Record<string, unknown> = { ownerId: user.id, ...NOT_TRACKER }
   const skillId = p.get("skillId")
   if (skillId) filter.skillId = toObjectId(skillId)
 

@@ -5,11 +5,11 @@ import { writePdfPart } from "@/lib/server/pdf"
 type PartContext = { params: Promise<{ id: string; part: string }> }
 
 /** One part of an upload, sent as raw bytes (application/octet-stream). Safe to retry. */
-export const PUT = route<PartContext>(async (req, { params }) => {
+export const PUT = route<PartContext>(async (req, { params }, user) => {
   const { id, part } = await params
   if (!/^\d{1,4}$/.test(part)) throw new HttpError(400, "Invalid part number")
   const uploadId = toObjectId(id)
   const bytes = await readBytes(req, PDF_PART_BYTES)
-  await writePdfPart(uploadId, Number(part), bytes)
+  await writePdfPart(user.id, uploadId, Number(part), bytes)
   return json({ received: bytes.byteLength })
 })

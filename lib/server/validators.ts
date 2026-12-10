@@ -1,6 +1,8 @@
 import { z } from "zod"
+import { PASSWORD_MAX, PASSWORD_MIN, USERNAME_HINT, USERNAME_RULE } from "@/lib/accounts"
 import type { DocNode } from "@/lib/doc"
 import { SKILL_COLORS, SKILL_ICON_KEYS, type SkillColor } from "@/lib/skill-meta"
+import { TRACKER_MAX_ITEMS, TRACKER_TITLE_MAX } from "@/lib/tracker"
 import { normalizeTag } from "@/lib/utils"
 
 const objectIdString = z.string().regex(/^[a-f0-9]{24}$/i, "Invalid id")
@@ -25,6 +27,18 @@ const flashcardsSchema = z
   )
   .max(200)
 
+// Ids that don't look like ours are replaced on save (see normalizeChecklist).
+const checklistSchema = z
+  .array(
+    z.object({
+      id: z.string().max(40).optional(),
+      type: z.enum(["section", "topic"]),
+      title: z.string().trim().min(1, "Every topic and section needs a name").max(TRACKER_TITLE_MAX),
+      done: z.boolean().optional(),
+    }),
+  )
+  .max(TRACKER_MAX_ITEMS, `A tracker can hold up to ${TRACKER_MAX_ITEMS.toLocaleString("en")} topics`)
+
 const noteFields = {
   skillId: objectIdString,
   title: z.string().trim().min(1, "Give your note a title").max(160),
@@ -35,10 +49,13 @@ const noteFields = {
   important: z.boolean(),
   source: z.string().trim().max(500),
   flashcards: flashcardsSchema,
+  checklist: checklistSchema,
 }
 
 export const noteCreateSchema = z.object({
   ...noteFields,
+  kind: z.enum(["note", "tracker"]).default("note"),
+  checklist: noteFields.checklist.default([]),
   summary: noteFields.summary.default(""),
   tags: noteFields.tags.default([]),
   difficulty: noteFields.difficulty.default("medium"),
@@ -58,6 +75,22 @@ export const noteUpdateSchema = z.object({
   important: noteFields.important.optional(),
   source: noteFields.source.optional(),
   flashcards: noteFields.flashcards.optional(),
+  checklist: noteFields.checklist.optional(),
+})
+
+/** Ticks or unticks tracker topics by id. */
+export const checklistDoneSchema = z.object({
+  ids: z.array(z.string().min(1).max(40)).min(1).max(TRACKER_MAX_ITEMS),
+  done: z.boolean(),
+})
+
+/** A skill's lessons, first to last. */
+export const lessonOrderSchema = z.object({
+  ids: z
+    .array(objectIdString)
+    .min(1)
+    .max(5000)
+    .refine((ids) => new Set(ids).size === ids.length, "Each lesson can appear only once"),
 })
 
 const colorEnum = z.enum(Object.keys(SKILL_COLORS) as [SkillColor, ...SkillColor[]])
@@ -107,3 +140,25 @@ export const backupSchema = z.object({
   notes: z.array(z.record(z.string(), z.unknown())).max(50_000),
   reviews: z.array(z.record(z.string(), z.unknown())).max(500_000).default([]),
 })
+
+// ───────────── Accounts ─────────────
+
+const username = z.string().trim().toLowerCase().regex(USERNAME_RULE, `User IDs are ${USERNAME_HINT}`)
+const password = z
+  .string()
+  .min(PASSWORD_MIN, `Passwords need at least ${PASSWORD_MIN} characters.`)
+  .max(PASSWORD_MAX, `Passwords can be up to ${PASSWORD_MAX} characters.`)
+
+export const loginSchema = z.object({
+  username: z.string().trim().min(1, "Enter your user ID").max(64),
+  password: z.string().min(1, "Enter your password").max(PASSWORD_MAX),
+})
+
+export const passwordChangeSchema = z.object({
+  current: z.string().min(1, "Enter your current password").max(PASSWORD_MAX),
+  next: password,
+})
+
+export const userCreateSchema = z.object({ username, password })
+
+export const userPasswordSchema = z.object({ password })

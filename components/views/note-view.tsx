@@ -16,6 +16,8 @@ import {
   Ellipsis,
   Eye,
   EyeOff,
+  FileDown,
+  Hash,
   Link2,
   Pencil,
   Repeat,
@@ -29,6 +31,8 @@ import { docToMarkdown, extractHeadings } from "@/lib/doc"
 import { formatInterval, MASTERY_META } from "@/lib/srs"
 import type { NoteDTO, Rating, ReviewResult } from "@/lib/types"
 import { cn, downloadFile, safeFilename } from "@/lib/utils"
+import { downloadNotePdf } from "@/components/export/export-actions"
+import { TrackerView } from "@/components/notes/tracker-view"
 import { NoteRenderer } from "@/components/reader/note-renderer"
 import { Flashcard, RatingBar, ReadingProgress, TableOfContents } from "@/components/reader/revision-kit"
 import { Takeaways, takeawayLines } from "@/components/reader/takeaways"
@@ -97,6 +101,7 @@ export function NoteView({ id }: { id: string }) {
 
   if (error && !data) return <ErrorState error={error} onRetry={() => mutate()} title="Couldn't open this note" />
   if (!note || !data) return <ReaderSkeleton />
+  if (note.kind === "tracker") return <TrackerView data={data} skill={skill} mutate={mutate} />
 
   const rate = async (r: Rating) => {
     setRating(true)
@@ -171,6 +176,11 @@ export function NoteView({ id }: { id: string }) {
             </div>
             <h1 className="mt-4 text-3xl font-semibold leading-tight tracking-tight sm:text-[40px] sm:leading-[1.12]">{note.title}</h1>
             <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-fg-3 [&_svg]:size-4">
+              {data.lesson && skill && (
+                <Link href={`/skills/${skill.id}`} className="inline-flex items-center gap-1.5 transition-colors hover:text-fg" title="Lesson order in this skill">
+                  <Hash /> Lesson {data.lesson.index} of {data.lesson.total}
+                </Link>
+              )}
               <span className="inline-flex items-center gap-1.5">
                 <Clock /> {note.stats.readingMinutes} min read
               </span>
@@ -221,6 +231,9 @@ export function NoteView({ id }: { id: string }) {
                       Study these flashcards
                     </DropdownMenuItem>
                   )}
+                  <DropdownMenuItem icon={<FileDown />} onSelect={() => void downloadNotePdf(note, skill, data.lesson?.index ?? null)}>
+                    Export as PDF
+                  </DropdownMenuItem>
                   <DropdownMenuItem icon={<Download />} onSelect={() => downloadFile(`${safeFilename(note.title)}.md`, noteToMarkdown(note, skill?.name), "text/markdown")}>
                     Export as Markdown
                   </DropdownMenuItem>

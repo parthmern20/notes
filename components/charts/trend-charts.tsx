@@ -120,7 +120,7 @@ export interface ForecastPoint {
 }
 
 /** Upcoming reviews per day: one series (notes + cards), breakdown in the tooltip. */
-export function ForecastChart({ data, height = 220 }: { data: ForecastPoint[]; height?: number }) {
+export function ForecastChart({ data, height = 220, cards = true }: { data: ForecastPoint[]; height?: number; cards?: boolean }) {
   const rows = data.map((d, i) => ({ ...d, total: d.notes + d.cards, label: i === 0 ? "Today" : format(keyToLocalDate(d.date), "EEE d") }))
   return (
     <div style={{ height }} className="w-full">
@@ -139,7 +139,7 @@ export function ForecastChart({ data, height = 220 }: { data: ForecastPoint[]; h
                   rows={[
                     { value: formatNumber(p.total), label: "due" },
                     { value: formatNumber(p.notes), label: "notes" },
-                    { value: formatNumber(p.cards), label: "flashcards" },
+                    ...(cards ? [{ value: formatNumber(p.cards), label: "flashcards" }] : []),
                   ]}
                 />
               ) : null

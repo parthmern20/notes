@@ -5,9 +5,9 @@ import { getPdf, openPdfStream, PDF_GONE } from "@/lib/server/pdf"
  * The PDF's bytes. Supports `Range` requests, which the reader uses to load only the parts it needs;
  * `?download=1` asks the browser to save the file instead of showing it.
  */
-export const GET = route<IdContext>(async (req, { params }) => {
+export const GET = route<IdContext>(async (req, { params }, user) => {
   const { id } = await params
-  const file = await getPdf(toObjectId(id))
+  const file = await getPdf(user.id, toObjectId(id))
   if (!file) throw new HttpError(404, PDF_GONE)
 
   const size = file.length

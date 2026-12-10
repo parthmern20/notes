@@ -14,10 +14,11 @@ import {
   Plus,
   Repeat,
   Settings,
+  Users,
   Zap,
   type LucideIcon,
 } from "lucide-react"
-import { useSkills } from "@/lib/client/api"
+import { useFeatures, useSkills } from "@/lib/client/api"
 import { usePdfUpload } from "@/lib/client/pdf"
 import { APP_NAME } from "@/lib/config"
 import { cn } from "@/lib/utils"
@@ -32,6 +33,8 @@ interface NavItem {
   icon: LucideIcon
   match: (path: string) => boolean
   badge?: "notes" | "cards" | "upload"
+  /** Shown only to the admin, or only to accounts with flashcards. */
+  only?: "admin" | "flashcards"
 }
 
 const NAV: NavItem[] = [
@@ -39,8 +42,9 @@ const NAV: NavItem[] = [
   { href: "/skills", label: "Skills", icon: Layers, match: (p) => p === "/skills" },
   { href: "/notes", label: "All notes", icon: BookOpen, match: (p) => p.startsWith("/notes") },
   { href: "/revise", label: "Revise", icon: Repeat, match: (p) => p === "/revise" || p.startsWith("/revise/session"), badge: "notes" },
-  { href: "/revise/flashcards", label: "Flashcards", icon: Zap, match: (p) => p.startsWith("/revise/flashcards"), badge: "cards" },
+  { href: "/revise/flashcards", label: "Flashcards", icon: Zap, match: (p) => p.startsWith("/revise/flashcards"), badge: "cards", only: "flashcards" },
   { href: "/pdf", label: "PDF reader", icon: FileText, match: (p) => p.startsWith("/pdf"), badge: "upload" },
+  { href: "/admin/users", label: "Users", icon: Users, match: (p) => p.startsWith("/admin"), only: "admin" },
 ]
 
 /** A small ring that fills as the PDF uploads, shown on the nav item from any page. */
@@ -153,6 +157,8 @@ export function SidebarContent({
 }) {
   const pathname = usePathname()
   const { data: skills } = useSkills()
+  const features = useFeatures()
+  const nav = NAV.filter((item) => !item.only || features[item.only])
   const { openSkillDialog, openShortcuts } = useAppUI()
   const dueNotes = skills?.reduce((n, s) => n + s.stats.due, 0) ?? 0
   const dueCards = skills?.reduce((n, s) => n + s.stats.cardsDue, 0) ?? 0
@@ -175,7 +181,7 @@ export function SidebarContent({
       </div>
 
       <nav className={cn("grid gap-0.5 px-3", collapsed && "px-3.5")} aria-label="Main">
-        {NAV.map((item) => (
+        {nav.map((item) => (
           <NavLink
             key={item.href}
             {...item}

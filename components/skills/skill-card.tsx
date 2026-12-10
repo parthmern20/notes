@@ -6,8 +6,8 @@ import { useRouter } from "next/navigation"
 import { formatDistanceToNowStrict } from "date-fns"
 import { motion, useMotionTemplate, useMotionValue, useSpring } from "motion/react"
 import { toast } from "sonner"
-import { BookOpen, Ellipsis, Pencil, Plus, Repeat, Trash, Zap } from "lucide-react"
-import { api, errorMessage, revalidateNotesData } from "@/lib/client/api"
+import { BookOpen, Ellipsis, Pencil, Plus, Repeat, Sparkles, Trash, Zap } from "lucide-react"
+import { api, errorMessage, revalidateNotesData, useFeatures } from "@/lib/client/api"
 import { skillStyle } from "@/lib/skill-meta"
 import type { SkillDTO } from "@/lib/types"
 import { Meter } from "@/components/charts/mastery-charts"
@@ -21,12 +21,13 @@ export function useSkillActions() {
   const router = useRouter()
   const confirm = useConfirm()
   const { openSkillDialog } = useAppUI()
+  const { flashcards } = useFeatures()
   const remove = async (skill: SkillDTO, after?: () => void) => {
     const ok = await confirm({
       title: `Delete “${skill.name}”?`,
       description:
         skill.stats.notes > 0
-          ? `This permanently deletes the skill and its ${skill.stats.notes} ${skill.stats.notes === 1 ? "note" : "notes"} with their flashcards. Your study history stays.`
+          ? `This permanently deletes the skill and its ${skill.stats.notes} ${skill.stats.notes === 1 ? "note" : "notes"}${flashcards ? " with their flashcards" : ""}. Your study history stays.`
           : "This skill has no notes. It will be removed.",
       confirmLabel: "Delete skill",
       tone: "danger",
@@ -47,6 +48,7 @@ export function useSkillActions() {
 /** Skill tile with a cursor-following tilt and spotlight. */
 export function SkillCard({ skill }: { skill: SkillDTO }) {
   const { edit, remove, newNote } = useSkillActions()
+  const { flashcards } = useFeatures()
   const rx = useSpring(useMotionValue(0), { stiffness: 220, damping: 20 })
   const ry = useSpring(useMotionValue(0), { stiffness: 220, damping: 20 })
   const mx = useMotionValue(50)
@@ -108,7 +110,7 @@ export function SkillCard({ skill }: { skill: SkillDTO }) {
         <div className="pointer-events-none relative z-10 grid grid-cols-3 gap-2 px-5 text-center">
           {[
             { icon: <BookOpen />, value: s.notes, label: "notes" },
-            { icon: <Zap />, value: s.flashcards, label: "cards" },
+            flashcards ? { icon: <Zap />, value: s.flashcards, label: "cards" } : { icon: <Sparkles />, value: s.mastered, label: "mastered" },
             { icon: <Repeat />, value: s.due + s.cardsDue, label: "due", hot: s.due + s.cardsDue > 0 },
           ].map((m) => (
             <div key={m.label} className="rounded-xl bg-surface-2 py-2">

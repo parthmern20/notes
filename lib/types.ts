@@ -4,6 +4,9 @@ export type Rating = 1 | 2 | 3 | 4
 export type MasteryLevel = "new" | "learning" | "familiar" | "mastered"
 export type Difficulty = "easy" | "medium" | "hard"
 export type ReviewMode = "due" | "all" | "weak" | "important"
+/** A regular note, or an index tracker: a course's topic list you tick off. Trackers aren't revised. */
+export type NoteKind = "note" | "tracker"
+export type ChecklistItemType = "section" | "topic"
 
 export interface SrsDTO {
   ease: number
@@ -58,8 +61,32 @@ export interface NoteStatsDTO {
   commands: number
 }
 
+export interface ChecklistItemDTO {
+  id: string
+  /** A section heading groups the topics after it; only topics are ticked and counted. */
+  type: ChecklistItemType
+  title: string
+  done: boolean
+  doneAt: string | null
+}
+
+export interface ChecklistItemInput {
+  id?: string
+  type: ChecklistItemType
+  title: string
+  done?: boolean
+}
+
+export interface ChecklistProgress {
+  total: number
+  done: number
+}
+
 export interface NoteSummaryDTO {
   id: string
+  kind: NoteKind
+  /** Topic progress — trackers only. */
+  progress: ChecklistProgress | null
   skillId: string
   title: string
   excerpt: string
@@ -81,6 +108,7 @@ export interface NoteDTO extends NoteSummaryDTO {
   content: DocNode
   source: string
   flashcards: FlashcardDTO[]
+  checklist: ChecklistItemDTO[]
 }
 
 export interface NoteNeighbor {
@@ -90,8 +118,11 @@ export interface NoteNeighbor {
 
 export interface NoteResponse {
   note: NoteDTO
+  /** Neighbours in the skill's lesson order. */
   prev: NoteNeighbor | null
   next: NoteNeighbor | null
+  /** The note's lesson number in its skill (1-based; trackers aren't numbered, so `null` for them). */
+  lesson: { index: number; total: number } | null
 }
 
 export interface FlashcardInput {
@@ -101,6 +132,8 @@ export interface FlashcardInput {
 }
 
 export interface NoteInput {
+  /** Set when creating; a note's kind can't change afterwards. */
+  kind?: NoteKind
   skillId: string
   title: string
   content: DocNode
@@ -110,6 +143,7 @@ export interface NoteInput {
   important: boolean
   source: string
   flashcards: FlashcardInput[]
+  checklist?: ChecklistItemInput[]
 }
 
 export interface ReviewResult {
@@ -136,6 +170,7 @@ export interface SnippetDTO {
 
 export interface SearchNoteHit {
   id: string
+  kind: NoteKind
   title: string
   skillId: string
   context: string
@@ -181,7 +216,9 @@ export interface StatsDTO {
   timeZone: string
   totals: {
     skills: number
+    /** Every note, index trackers included. */
     notes: number
+    trackers: number
     flashcards: number
     words: number
     commands: number
@@ -227,6 +264,33 @@ export interface MetaDTO {
   ai: boolean
   aiModel: string | null
   database: string | null
+}
+
+// ───────────── Accounts ─────────────
+
+/** The admin manages accounts and has flashcards; everyone else has their own notes without them. */
+export type Role = "admin" | "user"
+
+export interface AccountDTO {
+  id: string
+  username: string
+  role: Role
+}
+
+/** The signed-in account and what it may use. */
+export interface MeDTO {
+  user: AccountDTO
+  features: { flashcards: boolean }
+}
+
+/** An account as the admin sees it in Users. */
+export interface UserAdminDTO extends AccountDTO {
+  createdAt: string
+  lastLoginAt: string | null
+  notes: number
+  skills: number
+  /** The admin's own account. */
+  you: boolean
 }
 
 export interface BackupFile {
